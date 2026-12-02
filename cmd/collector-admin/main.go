@@ -32,6 +32,7 @@ const usage = `usage:
   collector-admin token revoke --jti UUID
   collector-admin token list
   collector-admin keys init
+  collector-admin retention run
   collector-admin --version`
 
 var errUsage = errors.New("invalid usage")
@@ -85,12 +86,13 @@ func open() (*env, func(), error) {
 
 func dispatch(ctx context.Context, command string, args []string, stdout, stderr io.Writer) error {
 	handlers := map[string]func(context.Context, []string, io.Writer, io.Writer) error{
-		"tenant add":   tenantAdd,
-		"tenant list":  tenantList,
-		"token issue":  tokenIssue,
-		"token revoke": tokenRevoke,
-		"token list":   tokenList,
-		"keys init":    keysInit,
+		"tenant add":    tenantAdd,
+		"tenant list":   tenantList,
+		"token issue":   tokenIssue,
+		"token revoke":  tokenRevoke,
+		"token list":    tokenList,
+		"keys init":     keysInit,
+		"retention run": retentionRun,
 	}
 	h, ok := handlers[command]
 	if !ok {
@@ -261,5 +263,26 @@ func keysInit(ctx context.Context, args []string, stdout, _ io.Writer) error {
 			fmt.Fprintf(stdout, "  back up %s now: it is not in database backups\n", e.cfg.KeysDir)
 		}
 	}
+	return nil
+}
+
+func retentionRun(ctx context.Context, args []string, stdout, _ io.Writer) error {
+	if err := parse(flag.NewFlagSet("retention run", flag.ContinueOnError), args); err != nil {
+		return err
+	}
+	e, done, err := open()
+	if err != nil {
+		return err
+	}
+	defer done()
+	report, err := usecase.ApplyRetention{Store: postgres.Retention{DB: e.admin.DB}, Clock: system.Clock{}}.Execute(ctx)
+	if err != nil {
+		return err
+	}
+	if report.Skipped {
+		fmt.Fprintln(stdout, "skipped: another instance is running retention")
+		return nil
+	}
+	fmt.Fprintf(stdout, "deleted %d events and %d rejected events\n", report.Events, report.Rejected)
 	return nil
 }

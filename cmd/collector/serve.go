@@ -97,6 +97,9 @@ func serve(ctx context.Context, logOut io.Writer) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var background sync.WaitGroup
+	retention := usecase.ApplyRetention{Store: postgres.Retention{DB: db}, Clock: system.Clock{}}
+	retentionStats := newRetentionMetrics()
+	background.Go(func() { runRetention(runCtx, retention, log, retentionStats) })
 	background.Go(func() {
 		trust.Run(runCtx, cfg.DBDSN, func(err error) { log.Error("token registry refresh failed", "cause", err.Error()) })
 	})
