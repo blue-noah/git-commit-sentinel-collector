@@ -1,0 +1,47 @@
+name: Safe Settings Sync
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/repos/**"]
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  safeSettingsSync:
+    runs-on: ubuntu-latest
+    env:
+      # Same pinned safe-settings commit as git-commit-sentinel (2.1.18): 2.1.19+ break full-sync (see that repo).
+      SAFE_SETTINGS_COMMIT: 594f3c706de6c4ddafb1a86dfa7468f19337e54f
+      SAFE_SETTINGS_CODE_DIR: ${{ github.workspace }}/.safe-settings-code
+    steps:
+      # Self-checkout: this repo is its own "admin repo", holding its own .github/repos/*.yml config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: github-community-projects/safe-settings
+          ref: ${{ env.SAFE_SETTINGS_COMMIT }}
+          path: ${{ env.SAFE_SETTINGS_CODE_DIR }}
+
+      # No dependency cache in the job holding the app's private key.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+        working-directory: ${{ env.SAFE_SETTINGS_CODE_DIR }}
+
+      - run: npm run full-sync
+        working-directory: ${{ env.SAFE_SETTINGS_CODE_DIR }}
+        env:
+          GH_ORG: ${{ vars.SAFE_SETTINGS_GH_ORG }}
+          APP_ID: ${{ vars.SAFE_SETTINGS_APP_ID }}
+          PRIVATE_KEY: ${{ secrets.SAFE_SETTINGS_PRIVATE_KEY }}
+          GITHUB_CLIENT_ID: ${{ vars.SAFE_SETTINGS_GITHUB_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.SAFE_SETTINGS_GITHUB_CLIENT_SECRET }}
+          ADMIN_REPO: git-commit-sentinel-collector
