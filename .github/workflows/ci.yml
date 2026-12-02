@@ -11,6 +11,7 @@ permissions:
 env:
   STATICCHECK_VERSION: v0.8.2
   GOVULNCHECK_VERSION: v1.10.0
+  GREMLINS_VERSION: v0.7.0
 
 jobs:
   # Required status check on main (.github/repos/git-commit-sentinel-collector.yml).
@@ -51,7 +52,19 @@ jobs:
         run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
 
       - name: Test
-        run: go test -race -shuffle=on ./...
+        run: go test -race -shuffle=on -coverprofile=cover.out ./...
+
+      - name: Coverage gates (ADR 0016)
+        run: scripts/check-coverage.sh cover.out
+
+      # Efficacy = killed / covered mutants; below 90% fails the PR (ADR 0016).
+      - name: Mutation testing
+        timeout-minutes: 10
+        run: |
+          for pkg in ./internal/entity ./internal/usecase; do
+            [ -d "$pkg" ] || continue
+            go run "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}" unleash --threshold-efficacy 90 "$pkg"
+          done
 
       - name: Build static binaries
         env:
