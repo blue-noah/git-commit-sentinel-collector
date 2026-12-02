@@ -111,6 +111,7 @@ func TestParseEvent(t *testing.T) {
 	}{
 		{"given no schema_version when parsing then it is rejected", with([]string{"schema_version"}, nil), "schema_version"},
 		{"given schema_version 2 when parsing then it is rejected", with([]string{"schema_version"}, 2), "schema_version"},
+		{"given a U+0000 in a free-text field when parsing then it is rejected", with([]string{"tool", "version"}, "1.0\x00"), "tool.version"},
 		{"given no event_id when parsing then it is rejected", with([]string{"event_id"}, nil), "event_id"},
 		{"given a uuidv4 event_id when parsing then it is rejected", with([]string{"event_id"}, "0193a5b0-7c1e-4d2a-9f3b-4c5d6e7f8a9b"), "event_id"},
 		{"given an uppercase event_id when parsing then it is rejected", with([]string{"event_id"}, "0193A5B0-7C1E-7D2A-9F3B-4C5D6E7F8A9B"), "event_id"},
