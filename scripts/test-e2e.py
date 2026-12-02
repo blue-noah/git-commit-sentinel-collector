@@ -169,6 +169,20 @@ def scenario(container: str, port: str, work: Path) -> None:
         with urllib.request.urlopen(f"http://{INTERNAL}/debug/vars", timeout=2) as resp:
             metrics = json.load(resp)
         expect("metrics are exposed", metrics["collector_events_accepted"] == 2 and metrics["collector_breaker_state"] == "closed", metrics.get("collector_events_accepted"))
+
+        # Fault injection (ADR 0010): a stopped database opens the breaker, then it recovers.
+        sh("podman", "pause", container)
+        try:
+            codes = [post(fresh, json.dumps([event(uuid7())]).encode())[0] for _ in range(6)]
+        finally:
+            sh("podman", "unpause", container)
+        with urllib.request.urlopen(f"http://{INTERNAL}/debug/vars", timeout=2) as resp:
+            state = json.load(resp)["collector_breaker_state"]
+        expect("stopped database answers 503 and opens the breaker", set(codes) == {503} and state != "closed", (codes, state))
+        deadline = time.time() + 30
+        while time.time() < deadline and post(fresh, json.dumps([event(uuid7())]).encode())[0] != 202:
+            time.sleep(1)
+        expect("service recovers when the database is back", post(fresh, json.dumps([event(uuid7())]).encode())[0] == 202)
     finally:
         server.send_signal(signal.SIGTERM)
         try:
