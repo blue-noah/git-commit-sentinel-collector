@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 	"uuid"
 )
@@ -256,6 +257,11 @@ func nonEmpty(field string, v *string) (string, error) {
 	}
 	if *v == "" {
 		return "", invalid(field, "must not be empty")
+	}
+	// PostgreSQL text and jsonb cannot hold U+0000: such an event could
+	// never be stored and would fail its batch on every retry.
+	if strings.ContainsRune(*v, 0) {
+		return "", invalid(field, "must not contain U+0000")
 	}
 	return *v, nil
 }
