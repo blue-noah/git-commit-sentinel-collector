@@ -32,6 +32,9 @@ const usage = `usage:
   collector-admin token revoke --jti UUID
   collector-admin token list
   collector-admin keys init
+  collector-admin keys rotate --kind pseudonym|signing
+  collector-admin person export --email EMAIL
+  collector-admin person delete --email EMAIL --yes
   collector-admin retention run
   collector-admin --version`
 
@@ -92,6 +95,9 @@ func dispatch(ctx context.Context, command string, args []string, stdout, stderr
 		"token revoke":  tokenRevoke,
 		"token list":    tokenList,
 		"keys init":     keysInit,
+		"keys rotate":   keysRotate,
+		"person export": personExport,
+		"person delete": personDelete,
 		"retention run": retentionRun,
 	}
 	h, ok := handlers[command]

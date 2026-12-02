@@ -98,3 +98,15 @@ func (k keyTx) RegisterActive(ctx context.Context, kind usecase.KeyKind, kid str
 	}
 	return nil
 }
+
+// RetireActive implements usecase.KeyRegistryTx.
+func (k keyTx) RetireActive(ctx context.Context, kind usecase.KeyKind) error {
+	table, _, err := keyTable(kind)
+	if err != nil {
+		return err
+	}
+	if _, err := k.tx.ExecContext(ctx, `UPDATE `+table+` SET status = 'retired', retired_at = now() WHERE status = 'active'`); err != nil {
+		return fmt.Errorf("retiring the active key in %s: %w", table, err)
+	}
+	return nil
+}
