@@ -151,6 +151,10 @@ def scenario(container: str, port: str, work: Path) -> None:
         expect("revoked token is refused within 10s", post(token, b"[]")[0] == 401)
         expect("other tokens keep working", post(other, b"[]")[0] == 202)
 
+        psql(container, "UPDATE event SET ts = now() - interval '13 months' WHERE client_event_id = '" + first + "'")
+        expect("retention deletes expired events", admin("retention", "run") == "deleted 1 events and 0 rejected events")
+        expect("findings follow their event", psql(container, "SELECT count(*) FROM finding") == "1")
+
         with urllib.request.urlopen(f"http://{INTERNAL}/debug/vars", timeout=2) as resp:
             metrics = json.load(resp)
         expect("metrics are exposed", metrics["collector_events_accepted"] == 2 and metrics["collector_breaker_state"] == "closed", metrics.get("collector_events_accepted"))

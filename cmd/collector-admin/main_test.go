@@ -30,6 +30,7 @@ func TestRun(t *testing.T) {
 		{"given no configuration when issuing then it names the variables", []string{"token", "issue", "--tenant", "a"}, 1, "", "COLLECTOR_JWT_ISSUER"},
 		{"given no configuration when revoking then it names the variables", []string{"token", "revoke", "--jti", "0193a5b0-7c1e-7d2a-9f3b-000000000001"}, 1, "", "COLLECTOR_DB_DSN"},
 		{"given no configuration when initializing keys then it names the variables", []string{"keys", "init"}, 1, "", "COLLECTOR_DB_DSN"},
+		{"given no configuration when running retention then it names the variables", []string{"retention", "run"}, 1, "", "COLLECTOR_DB_DSN"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
