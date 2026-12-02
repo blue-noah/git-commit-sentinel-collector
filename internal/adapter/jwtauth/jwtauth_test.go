@@ -63,7 +63,7 @@ func sign(t *testing.T, tok Token, kid string, key ed25519.PrivateKey) string {
 func TestVerifyAccepts(t *testing.T) {
 	t.Run("given a registered token when verifying then its principal is returned", func(t *testing.T) {
 		got, err := verifier(trust()).Verify(sign(t, token(), "k1", priv))
-		want := usecase.Principal{Tenant: "div-a", Source: "git-commit-sentinel", Scope: usecase.ScopeEventsWrite}
+		want := usecase.Principal{Tenant: "div-a", Source: "git-commit-sentinel", Scope: usecase.ScopeEventsWrite, TokenID: jti.String()}
 		if err != nil || got != want {
 			t.Errorf("Verify() = %+v, %v", got, err)
 		}

@@ -112,7 +112,7 @@ func (v Verifier) verify(raw string) (usecase.Principal, error) {
 	if record.Tenant != private.Tenant || record.Source != private.Source || record.Scope != private.Scope {
 		return usecase.Principal{}, fmt.Errorf("jti %s claims differ from the registry", jti)
 	}
-	return usecase.Principal{Tenant: private.Tenant, Source: private.Source, Scope: private.Scope}, nil
+	return usecase.Principal{Tenant: private.Tenant, Source: private.Source, Scope: private.Scope, TokenID: jti.String()}, nil
 }
 
 // Token is what the CLI signs.
