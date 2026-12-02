@@ -79,6 +79,9 @@ jobs:
             go run "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}" unleash --threshold-efficacy 90 "$pkg"
           done
 
+      - name: Fuzzing (30s per target)
+        run: scripts/run-fuzz.sh
+
       - name: Build static binaries
         env:
           CGO_ENABLED: "0"

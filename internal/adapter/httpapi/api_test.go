@@ -314,24 +314,24 @@ func TestInternalHandler(t *testing.T) {
 	ok := func(context.Context) error { return nil }
 	down := func(context.Context) error { return errors.New("circuit open") }
 	t.Run("given a running process when probing liveness then 200", func(t *testing.T) {
-		if rec := get(InternalHandler(nil), "/livez"); rec.Code != 200 {
+		if rec := get(InternalHandler("1.2.3", nil), "/livez"); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"version":"1.2.3"`) {
 			t.Errorf("status = %d", rec.Code)
 		}
 	})
 	t.Run("given all checks pass when probing readiness then 200", func(t *testing.T) {
-		if rec := get(InternalHandler(map[string]ReadinessCheck{"db": ok}), "/readyz"); rec.Code != 200 {
+		if rec := get(InternalHandler("1.2.3", map[string]ReadinessCheck{"db": ok}), "/readyz"); rec.Code != 200 {
 			t.Errorf("status = %d", rec.Code)
 		}
 	})
 	t.Run("given a failing check when probing readiness then 503 names it", func(t *testing.T) {
-		rec := get(InternalHandler(map[string]ReadinessCheck{"db": ok, "breaker": down}), "/readyz")
+		rec := get(InternalHandler("1.2.3", map[string]ReadinessCheck{"db": ok, "breaker": down}), "/readyz")
 		if rec.Code != 503 || !strings.Contains(rec.Body.String(), `"breaker":"circuit open"`) {
 			t.Errorf("status = %d, body %s", rec.Code, rec.Body)
 		}
 	})
 	t.Run("given published metrics when reading debug vars then they are listed", func(t *testing.T) {
 		NewMetrics().Publish("test_")
-		rec := get(InternalHandler(nil), "/debug/vars")
+		rec := get(InternalHandler("1.2.3", nil), "/debug/vars")
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"test_latency_ms"`) {
 			t.Errorf("status = %d", rec.Code)
 		}

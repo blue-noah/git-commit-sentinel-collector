@@ -11,10 +11,10 @@ import (
 type ReadinessCheck func(ctx context.Context) error
 
 // InternalHandler serves /livez, /readyz and /debug/vars on the internal port (ADR 0010).
-func InternalHandler(checks map[string]ReadinessCheck) http.Handler {
+func InternalHandler(version string, checks map[string]ReadinessCheck) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version})
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
