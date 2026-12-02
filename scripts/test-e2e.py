@@ -155,6 +155,17 @@ def scenario(container: str, port: str, work: Path) -> None:
         expect("retention deletes expired events", admin("retention", "run") == "deleted 1 events and 0 rejected events")
         expect("findings follow their event", psql(container, "SELECT count(*) FROM finding") == "1")
 
+        exported = admin("person", "export", "--email", "dev@example.com").splitlines()
+        expect("person export finds the remaining event", len(exported) == 1 and json.loads(exported[0])["identity_scheme"] == "hmac-sha256/k1", exported)
+        expect("signing key rotates", "signing key k2 is now active" in admin("keys", "rotate", "--kind", "signing"))
+        fresh = admin("token", "issue", "--tenant", "div-a", "--source", "git-commit-sentinel")
+        deadline = time.time() + 10
+        while time.time() < deadline and post(fresh, b"[]")[0] != 202:
+            time.sleep(0.2)
+        expect("token signed by the new key works", post(fresh, b"[]")[0] == 202)
+        expect("token signed by the retired key still works", post(other, b"[]")[0] == 202)
+        expect("person delete erases the events", admin("person", "delete", "--email", "DEV@example.com", "--yes") == "deleted 1 events")
+
         with urllib.request.urlopen(f"http://{INTERNAL}/debug/vars", timeout=2) as resp:
             metrics = json.load(resp)
         expect("metrics are exposed", metrics["collector_events_accepted"] == 2 and metrics["collector_breaker_state"] == "closed", metrics.get("collector_events_accepted"))

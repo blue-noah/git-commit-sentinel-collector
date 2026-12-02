@@ -64,6 +64,8 @@ type KeyRegistry interface {
 type KeyRegistryTx interface {
 	Keys(ctx context.Context, kind KeyKind) ([]RegisteredKey, error)
 	RegisterActive(ctx context.Context, kind KeyKind, kid string, material []byte) error
+	// RetireActive moves the active key of kind, if any, to retired.
+	RetireActive(ctx context.Context, kind KeyKind) error
 }
 
 // KeyEvent tells the caller what bootstrap did, for logging.

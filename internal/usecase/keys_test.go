@@ -42,6 +42,7 @@ type fakeKeyRegistry struct {
 	locked      bool
 	readErr     error
 	registerErr error
+	retireErr   error
 }
 
 func (r *fakeKeyRegistry) InKeyLock(_ context.Context, fn func(KeyRegistryTx) error) error {
