@@ -105,7 +105,7 @@ func serve(ctx context.Context, logOut io.Writer) error {
 	})
 
 	public := newServer(cfg.ListenAddr, api.Handler(), log)
-	internal := newServer(cfg.InternalAddr, httpapi.InternalHandler(ready), log)
+	internal := newServer(cfg.InternalAddr, httpapi.InternalHandler(buildinfo.Current(), ready), log)
 	errs := make(chan error, 2)
 	for _, s := range []*http.Server{public, internal} {
 		ln, err := net.Listen("tcp", s.Addr)
