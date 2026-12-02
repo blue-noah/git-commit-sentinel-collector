@@ -29,10 +29,11 @@ The collector runs as a single instance on a Linux machine, under a user without
   ProxyPass        /git-commit-sentinel-collector/ http://127.0.0.1:18473/ timeout=15
   ProxyPassReverse /git-commit-sentinel-collector/ http://127.0.0.1:18473/
   <Location /git-commit-sentinel-collector/>
-    LimitRequestBody 2097152
+    LimitRequestBody 4194304
   </Location>
   ```
 
+- Apache's body limit is above the collector's 2 MiB, so an oversized batch reaches the collector and is recorded as rejected (ADR 0006).
 - Client endpoint: `https://<host>/git-commit-sentinel-collector/v1/tenants/{tenant}/events`.
 - The HTML reports page uses relative links only.
 - Apache's log format does not include the `Authorization` header.

@@ -33,7 +33,7 @@ Each level below the one containing it:
 |---|---|
 | Client (git-commit-sentinel ADR 0005) | 10 s |
 | `http.Server` | `ReadHeaderTimeout` 5 s, `ReadTimeout` 10 s, `WriteTimeout` 15 s, `IdleTimeout` 60 s |
-| Request context | 8 s |
+| Request context, from the end of the body | 8 s |
 | Transaction (context and role `statement_timeout`) | 5 s |
 | `lock_timeout` | 1 s |
 | `connect_timeout` (DSN) | 3 s |
