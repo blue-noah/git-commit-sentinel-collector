@@ -19,6 +19,8 @@ type Principal struct {
 	Tenant string
 	Source string
 	Scope  string
+	// TokenID is the jti, the key of the per-token rate limit.
+	TokenID string
 }
 
 // IngestRequest is one POST of a batch.
