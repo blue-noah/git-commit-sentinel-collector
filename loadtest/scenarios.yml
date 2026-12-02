@@ -1,0 +1,63 @@
+# Artillery scenarios (ADR 0020). Target and tokens come from the environment:
+#   LOADTEST_TARGET  http://127.0.0.1:18473 or https://<host>/git-commit-sentinel-collector
+#   LOADTEST_TOKENS  comma-separated tokens of the loadtest tenant
+# Pick a phase set with --environment steady|spike.
+config:
+  target: "{{ $env.LOADTEST_TARGET }}"
+  processor: "./processor.js"
+  http:
+    timeout: 10
+  plugins:
+    ensure: {}
+    metrics-by-endpoint: {}
+  ensure:
+    thresholds:
+      - http.response_time.p99: 1000
+    conditions:
+      - expression: "http.codes.500 == 0 or http.codes.500 == undefined"
+  environments:
+    steady:
+      phases:
+        - { duration: 60, arrivalRate: 20, name: warm-up }
+        - { duration: 300, arrivalRate: 100, name: steady }
+    spike:
+      phases:
+        - { duration: 30, arrivalRate: 20, name: base }
+        - { duration: 30, arrivalRate: 400, name: spike }
+        - { duration: 60, arrivalRate: 20, name: recovery }
+    smoke:
+      phases:
+        - { duration: 10, arrivalRate: 5, name: smoke }
+
+scenarios:
+  - name: small batches
+    weight: 80
+    beforeScenario: pickToken
+    flow:
+      - post:
+          url: "/v1/tenants/loadtest/events"
+          headers: { Authorization: "Bearer {{ token }}" }
+          beforeRequest: smallBatch
+          expect: [{ statusCode: 202 }]
+
+  - name: large batches
+    weight: 10
+    beforeScenario: pickToken
+    flow:
+      - post:
+          url: "/v1/tenants/loadtest/events"
+          headers: { Authorization: "Bearer {{ token }}" }
+          beforeRequest: largeBatch
+
+  - name: duplicate retries
+    weight: 10
+    beforeScenario: pickToken
+    flow:
+      - post:
+          url: "/v1/tenants/loadtest/events"
+          headers: { Authorization: "Bearer {{ token }}" }
+          beforeRequest: smallBatch
+      - post:
+          url: "/v1/tenants/loadtest/events"
+          headers: { Authorization: "Bearer {{ token }}" }
+          beforeRequest: repeatLastBatch
