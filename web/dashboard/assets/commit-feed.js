@@ -5,7 +5,7 @@
 //   commit       detail: the new commit
 //   resync       updates may have been missed: read the summary again
 import { streamURL } from './api.js';
-import { formatTime, outcomeLabel, repoLabel } from './format.js';
+import { formatShortTime, formatTime, outcomeLabel, repoLabel } from './format.js';
 
 const MAX_ROWS = 50;
 const RECONNECT_MS = 5000;
@@ -97,16 +97,27 @@ function row(commit) {
   const field = (/** @type {string} */ selector) =>
     /** @type {HTMLElement} */ (item.querySelector(selector));
   field('.outcome').textContent = outcomeLabel(commit.outcome);
-  field('.repo').textContent = repoLabel(commit.repo);
+  const repo = field('.repo');
+  repo.textContent = repoLabel(commit.repo);
+  repo.title = repo.textContent; // the full name when it is cut short
   const time = /** @type {HTMLTimeElement} */ (field('time'));
   time.dateTime = commit.ts;
-  time.textContent = formatTime(commit.ts);
-  field('.source').textContent = `${commit.source} ${commit.tool_version}`;
+  time.textContent = formatShortTime(commit.ts);
+  time.title = formatTime(commit.ts);
+  const source = field('.source');
+  source.textContent = commit.source;
+  source.title = `${commit.source} ${commit.tool_version}`;
   field('.findings').replaceChildren(
     ...commit.findings.map((f) => {
       const li = document.createElement('li');
       li.dataset.level = f.level;
-      li.textContent = `${f.rule} (${f.level})`;
+      li.textContent = f.rule;
+      li.title = `${f.rule}: ${f.level}`;
+      // The level is also shown by the colour; say it for screen readers too.
+      const level = document.createElement('span');
+      level.className = 'visually-hidden';
+      level.textContent = ` (${f.level})`;
+      li.append(level);
       return li;
     })
   );

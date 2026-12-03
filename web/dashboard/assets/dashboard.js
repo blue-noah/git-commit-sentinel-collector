@@ -119,6 +119,7 @@ function fillTable(name, rows) {
           td.textContent = formatNumber(cell);
         } else if (typeof cell === 'string') {
           td.textContent = cell;
+          td.title = cell; // the full text when it is cut short
         } else {
           td.append(cell);
         }
