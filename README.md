@@ -22,8 +22,8 @@ Every commit is then delivered to the demo; `git-commit-sentinel doctor`
 shows the last delivery.
 
 - **Manual**: [docs/MANUAL.md](docs/MANUAL.md): install, configuration,
-  tenants and tokens, ingest API, personal data, keys, monitoring,
-  troubleshooting.
+  tenants and tokens, ingest API, findings dashboard, personal data, keys,
+  monitoring, troubleshooting.
 - **Design decisions**: [docs/adr](docs/adr).
 - **Event schema**: [schema](schema), a copy of the producer's JSON Schema.
 - **Docs site**: https://blue-noah.github.io/git-commit-sentinel-collector/
@@ -35,6 +35,9 @@ go build ./...
 go vet ./...
 go test ./...
 scripts/test-postgres.sh   # with the PostgreSQL adapter, needs Podman
+
+# dashboard page (web/dashboard): lint and a Chromium smoke test
+pnpm install && pnpm run lint && pnpm run smoke
 ```
 
 ## License

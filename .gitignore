@@ -3,3 +3,4 @@
 *.test
 *.out
 cover.out
+node_modules/

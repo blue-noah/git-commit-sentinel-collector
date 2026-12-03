@@ -1,12 +1,132 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Findings dashboard</title>
-<link rel="stylesheet" href="assets/dashboard.css">
-</head>
-<body>
-<main><h1>Findings dashboard</h1><p>The page is added with the frontend.</p></main>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Findings dashboard</title>
+    <link rel="stylesheet" href="assets/dashboard.css" />
+    <script type="module" src="assets/dashboard.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="topbar">
+      <h1>Findings <span class="tenant" data-ref="tenant"></span></h1>
+      <form class="filters" data-ref="filters" hidden>
+        <label>
+          Period
+          <select name="days">
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
+        </label>
+        <label>
+          Source
+          <select name="source">
+            <option value="">All sources</option>
+          </select>
+        </label>
+      </form>
+      <p class="live" data-ref="live" role="status" data-state="idle"></p>
+      <button class="sign-out" type="button" data-ref="sign-out" hidden>Sign out</button>
+    </header>
+
+    <section class="sign-in" data-ref="sign-in" aria-labelledby="sign-in-title" hidden>
+      <h2 id="sign-in-title">Sign in</h2>
+      <p>
+        Paste a reports token for this tenant. An administrator issues it with
+        <code>collector-admin token issue --tenant &lt;tenant&gt; --scope reports:read</code>.
+      </p>
+      <form data-ref="sign-in-form">
+        <label for="token">Token</label>
+        <input
+          id="token"
+          name="token"
+          type="password"
+          autocomplete="off"
+          spellcheck="false"
+          required
+        />
+        <button type="submit">Sign in</button>
+        <p class="error" data-ref="sign-in-error" role="alert"></p>
+      </form>
+    </section>
+
+    <main id="main" data-ref="main" tabindex="-1" hidden>
+      <section aria-labelledby="outcomes-title">
+        <h2 id="outcomes-title">Commits</h2>
+        <dl class="tiles">
+          <div class="tile">
+            <dt>Checked</dt>
+            <dd data-ref="total">–</dd>
+          </div>
+          <div class="tile" data-outcome="passed">
+            <dt>Passed</dt>
+            <dd data-ref="passed">–</dd>
+          </div>
+          <div class="tile" data-outcome="warned">
+            <dt>Warned</dt>
+            <dd data-ref="warned">–</dd>
+          </div>
+          <div class="tile" data-outcome="rejected">
+            <dt>Rejected</dt>
+            <dd data-ref="rejected">–</dd>
+          </div>
+        </dl>
+      </section>
+
+      <div class="columns">
+        <section aria-labelledby="rules-title">
+          <h2 id="rules-title">Findings by rule</h2>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Rule</th>
+                <th scope="col" class="num">Warn</th>
+                <th scope="col" class="num">Error</th>
+                <th scope="col"><span class="visually-hidden">Share</span></th>
+              </tr>
+            </thead>
+            <tbody data-ref="rules"></tbody>
+          </table>
+          <p class="empty" data-ref="rules-empty" hidden>No findings in this period.</p>
+        </section>
+
+        <section aria-labelledby="repos-title">
+          <h2 id="repos-title">Most affected repositories</h2>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Repository</th>
+                <th scope="col" class="num">Commits</th>
+                <th scope="col" class="num">Warned</th>
+                <th scope="col" class="num">Rejected</th>
+              </tr>
+            </thead>
+            <tbody data-ref="repos"></tbody>
+          </table>
+          <p class="empty" data-ref="repos-empty" hidden>No commits in this period.</p>
+        </section>
+      </div>
+
+      <section aria-labelledby="feed-title">
+        <h2 id="feed-title">Latest commits</h2>
+        <commit-feed data-ref="feed">
+          <ol class="feed" aria-live="polite" aria-relevant="additions"></ol>
+        </commit-feed>
+        <p class="empty" data-ref="feed-empty" hidden>No commits in this period.</p>
+      </section>
+    </main>
+
+    <template id="commit-row">
+      <li class="commit">
+        <span class="outcome"></span>
+        <span class="repo"></span>
+        <ul class="findings"></ul>
+        <span class="meta"><time></time> · <span class="source"></span></span>
+      </li>
+    </template>
+  </body>
 </html>

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Enforces ADR 0016 coverage gates on a Go cover profile:
-#   entity and usecase at 100%, total (without adapter/postgres and cmd/) at least 95%.
+#   entity and usecase at 100%, total (without adapter/postgres, cmd/ and the web/devserver dev tool) at least 95%.
 set -euo pipefail
 
 profile="${1:?usage: check-coverage.sh <coverprofile>}"
@@ -19,7 +19,7 @@ awk -v module="$module" '
   END {
     for (k in stmts) {
       p = pkgof[k]
-      if (p ~ /^cmd\// || p ~ /^internal\/adapter\/postgres/) continue
+      if (p ~ /^cmd\// || p ~ /^internal\/adapter\/postgres/ || p ~ /^web\/devserver/) continue
       total += stmts[k]; if (k in hit) covered += stmts[k]
       if (p ~ /^internal\/(entity|usecase)$/) {
         strict[p] += stmts[k]; if (k in hit) strictHit[p] += stmts[k]
