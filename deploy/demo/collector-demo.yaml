@@ -1,0 +1,112 @@
+# Local demo of the collector with PostgreSQL in one pod (podman kube play, Kubernetes manifests).
+# Use scripts/demo.zsh: it creates the collector-demo-credentials Secret with random passwords first.
+# Data and keys live in the two PersistentVolumeClaims (podman named volumes) and survive restarts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: collector-demo-pgdata
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: collector-demo-keys
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Mi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: collector-demo-initdb
+data:
+  # Runs once, when the database volume is empty (deploy/roles.sql with the demo passwords).
+  10-roles.sh: |
+    #!/bin/sh
+    set -eu
+    psql -v ON_ERROR_STOP=1 -U postgres -d collector \
+      -v migrate="$MIGRATE_PASSWORD" -v ingest="$INGEST_PASSWORD" -v reports="$REPORTS_PASSWORD" <<'SQL'
+    CREATE ROLE collector_migrate LOGIN PASSWORD :'migrate';
+    CREATE ROLE collector_ingest LOGIN PASSWORD :'ingest';
+    CREATE ROLE collector_reports LOGIN PASSWORD :'reports';
+    ALTER DATABASE collector OWNER TO collector_migrate;
+    ALTER SCHEMA public OWNER TO collector_migrate;
+    GRANT USAGE ON SCHEMA public TO collector_ingest, collector_reports;
+    ALTER ROLE collector_ingest SET statement_timeout = '5s';
+    ALTER ROLE collector_ingest SET lock_timeout = '1s';
+    ALTER ROLE collector_ingest SET idle_in_transaction_session_timeout = '10s';
+    ALTER ROLE collector_reports SET statement_timeout = '30s';
+    SQL
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: collector-demo
+  labels:
+    app: collector-demo
+spec:
+  restartPolicy: Always
+  containers:
+    - name: postgres
+      image: docker.io/library/postgres:17-alpine
+      env:
+        - name: POSTGRES_DB
+          value: collector
+        - name: POSTGRES_PASSWORD
+          valueFrom: {secretKeyRef: {name: collector-demo-credentials, key: postgres-password}}
+        - name: MIGRATE_PASSWORD
+          valueFrom: {secretKeyRef: {name: collector-demo-credentials, key: migrate-password}}
+        - name: INGEST_PASSWORD
+          valueFrom: {secretKeyRef: {name: collector-demo-credentials, key: ingest-password}}
+        - name: REPORTS_PASSWORD
+          valueFrom: {secretKeyRef: {name: collector-demo-credentials, key: reports-password}}
+      volumeMounts:
+        - name: pgdata
+          mountPath: /var/lib/postgresql/data
+        - name: initdb
+          mountPath: /docker-entrypoint-initdb.d
+    - name: collector
+      image: localhost/git-commit-sentinel-collector:demo
+      env:
+        - name: COLLECTOR_DB_DSN
+          valueFrom: {secretKeyRef: {name: collector-demo-credentials, key: ingest-dsn}}
+        - name: COLLECTOR_DB_MIGRATE_DSN
+          valueFrom: {secretKeyRef: {name: collector-demo-credentials, key: migrate-dsn}}
+        - name: COLLECTOR_KEYS_DIR
+          value: /var/lib/collector/keys
+        - name: COLLECTOR_JWT_ISSUER
+          value: git-commit-sentinel-collector-demo
+        - name: COLLECTOR_JWT_AUDIENCE
+          value: git-commit-sentinel-collector-demo
+        # Inside the pod; the host ports below are bound to 127.0.0.1 only.
+        - name: COLLECTOR_LISTEN_ADDR
+          value: 0.0.0.0:18473
+        - name: COLLECTOR_INTERNAL_ADDR
+          value: 0.0.0.0:18474
+      ports:
+        - containerPort: 18473
+          hostPort: 18473
+          hostIP: 127.0.0.1
+        - containerPort: 18474
+          hostPort: 18474
+          hostIP: 127.0.0.1
+      volumeMounts:
+        - name: keys
+          mountPath: /var/lib/collector/keys
+  volumes:
+    - name: pgdata
+      persistentVolumeClaim:
+        claimName: collector-demo-pgdata
+    - name: keys
+      persistentVolumeClaim:
+        claimName: collector-demo-keys
+    - name: initdb
+      configMap:
+        name: collector-demo-initdb
+        defaultMode: 0555

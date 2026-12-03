@@ -1,0 +1,17 @@
+# Demo image: the collector binaries on Alpine, with an entrypoint that migrates,
+# prepares the keys and serves. Production runs the release binaries under systemd (ADR 0014).
+FROM docker.io/library/golang:1.27.4-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/ ./cmd/...
+
+FROM docker.io/library/alpine:3.23
+RUN adduser -D -H -u 10001 collector \
+ && install -d -o collector -g collector -m 0700 /var/lib/collector/keys
+COPY --from=build /out/collector /out/collector-admin /usr/local/bin/
+COPY deploy/demo/entrypoint.sh /usr/local/bin/entrypoint.sh
+USER collector
+EXPOSE 18473 18474
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
