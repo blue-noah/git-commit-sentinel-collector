@@ -11,7 +11,7 @@
     "smoke": "node scripts/dashboard-smoke.mjs"
   },
   "devDependencies": {
-    "eslint": "9.39.5",
+    "eslint": "10.15.0",
     "globals": "17.13.0",
     "playwright": "1.63.0",
     "prettier": "3.10.1"
