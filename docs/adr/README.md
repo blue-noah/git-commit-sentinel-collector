@@ -24,6 +24,6 @@ One file per decision, in the Nygard format: Status, Context, Decision, Conseque
 | [0018](0018-releases-and-versioning.md) | Semver releases from tags |
 | [0019](0019-retention-job.md) | In-process retention job |
 | [0020](0020-load-testing.md) | Load testing with Artillery |
-| [0021](0021-findings-dashboard.md) | Findings dashboard with live updates over SSE (proposed) |
-| [0022](0022-dashboard-sign-in.md) | Dashboard sign-in: the token in a per-tenant cookie (proposed) |
-| [0023](0023-dashboard-frontend.md) | Dashboard frontend: web platform, no build (proposed) |
+| [0021](0021-findings-dashboard.md) | Findings dashboard with live updates over SSE |
+| [0022](0022-dashboard-sign-in.md) | Dashboard sign-in: the token in a per-tenant cookie |
+| [0023](0023-dashboard-frontend.md) | Dashboard frontend: web platform, no build |
