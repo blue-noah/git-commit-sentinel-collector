@@ -33,17 +33,24 @@ func (p pseudonymKeys) Pseudonymize(kid, normalizedEmail string) (string, error)
 	return digest, nil
 }
 
-func personFlags(name string, args []string) (email string, yes bool, err error) {
+type personRequest struct {
+	email  string
+	yes    bool
+	reason string // e.g. the ticket of the request; recorded in the audit, unlike the email
+}
+
+func personFlags(name string, args []string) (personRequest, error) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	e := fs.String("email", "", "")
 	y := fs.Bool("yes", false, "")
+	reason := fs.String("reason", "", "")
 	if err := parse(fs, args); err != nil {
-		return "", false, err
+		return personRequest{}, err
 	}
 	if *e == "" {
-		return "", false, fmt.Errorf("%w: --email is required", errUsage)
+		return personRequest{}, fmt.Errorf("%w: --email is required", errUsage)
 	}
-	return *e, *y, nil
+	return personRequest{email: *e, yes: *y, reason: *reason}, nil
 }
 
 func personData(e *env) usecase.PersonData {
@@ -75,7 +82,7 @@ type exportedEvent struct {
 
 // personExport prints one JSON object per event (access request, GDPR art. 15).
 func personExport(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	email, _, err := personFlags("person export", args)
+	req, err := personFlags("person export", args)
 	if err != nil {
 		return err
 	}
@@ -84,9 +91,9 @@ func personExport(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		return err
 	}
 	defer done()
-	events, err := personData(e).Export(ctx, email)
+	events, err := personData(e).Export(ctx, req.email)
 	if err != nil {
-		return err
+		return e.record(ctx, "person export", map[string]any{"reason": req.reason}, err)
 	}
 	for _, ev := range events {
 		out := exportedEvent{
@@ -104,16 +111,16 @@ func personExport(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		fmt.Fprintln(stdout)
 	}
 	fmt.Fprintf(stderr, "%d events exported\n", len(events))
-	return nil
+	return e.record(ctx, "person export", map[string]any{"reason": req.reason, "events": len(events)}, nil)
 }
 
 // personDelete erases the events of a person (GDPR art. 17); --yes is required.
 func personDelete(ctx context.Context, args []string, stdout, _ io.Writer) error {
-	email, yes, err := personFlags("person delete", args)
+	req, err := personFlags("person delete", args)
 	if err != nil {
 		return err
 	}
-	if !yes {
+	if !req.yes {
 		return fmt.Errorf("%w: deletion cannot be undone, add --yes", errUsage)
 	}
 	e, done, err := open()
@@ -121,15 +128,14 @@ func personDelete(ctx context.Context, args []string, stdout, _ io.Writer) error
 		return err
 	}
 	defer done()
-	n, err := personData(e).Delete(ctx, email)
+	n, err := personData(e).Delete(ctx, req.email)
 	if errors.Is(err, usecase.ErrNoEmail) {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
-	if err != nil {
-		return err
+	if err == nil {
+		fmt.Fprintf(stdout, "deleted %d events\n", n)
 	}
-	fmt.Fprintf(stdout, "deleted %d events\n", n)
-	return nil
+	return e.record(ctx, "person delete", map[string]any{"reason": req.reason, "events": n}, err)
 }
 
 // keysRotate makes a new key active; the previous one becomes retired.
@@ -150,7 +156,7 @@ func keysRotate(ctx context.Context, args []string, stdout, _ io.Writer) error {
 	defer done()
 	kid, err := usecase.RotateKeys{Files: e.keys, Registry: postgres.KeyRegistry{DB: e.admin.DB}}.Execute(ctx, k)
 	if err != nil {
-		return err
+		return e.record(ctx, "keys rotate", map[string]any{"kind": string(k)}, err)
 	}
 	fmt.Fprintf(stdout, "%s key %s is now active; back up %s\n", k, kid, e.cfg.KeysDir)
 	if k == usecase.PseudonymKey {
@@ -158,5 +164,5 @@ func keysRotate(ctx context.Context, args []string, stdout, _ io.Writer) error {
 	} else {
 		fmt.Fprintln(stdout, "new tokens are signed with it; reissue the existing ones before revoking the old key")
 	}
-	return nil
+	return e.record(ctx, "keys rotate", map[string]any{"kind": string(k), "kid": kid}, nil)
 }
