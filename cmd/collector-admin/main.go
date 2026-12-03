@@ -33,9 +33,10 @@ const usage = `usage:
   collector-admin token list
   collector-admin keys init
   collector-admin keys rotate --kind pseudonym|signing
-  collector-admin person export --email EMAIL
-  collector-admin person delete --email EMAIL --yes
+  collector-admin person export --email EMAIL [--reason TEXT]
+  collector-admin person delete --email EMAIL --yes [--reason TEXT]
   collector-admin retention run
+  collector-admin audit list [--days 30]
   collector-admin --version`
 
 var errUsage = errors.New("invalid usage")
@@ -99,6 +100,7 @@ func dispatch(ctx context.Context, command string, args []string, stdout, stderr
 		"person export": personExport,
 		"person delete": personDelete,
 		"retention run": retentionRun,
+		"audit list":    auditList,
 	}
 	h, ok := handlers[command]
 	if !ok {
@@ -140,11 +142,11 @@ func tenantAdd(ctx context.Context, args []string, stdout, _ io.Writer) error {
 	}
 	defer done()
 	t := entity.Tenant{ID: uuid.NewV7(), Slug: *slug, IdentityMode: entity.IdentityMode(*mode)}
-	if err := e.admin.CreateTenant(ctx, t, *name); err != nil {
-		return err
+	err = e.admin.CreateTenant(ctx, t, *name)
+	if err == nil {
+		fmt.Fprintf(stdout, "tenant %s created (identity mode %s)\n", t.Slug, t.IdentityMode)
 	}
-	fmt.Fprintf(stdout, "tenant %s created (identity mode %s)\n", t.Slug, t.IdentityMode)
-	return nil
+	return e.record(ctx, "tenant add", map[string]any{"tenant": t.Slug, "identity_mode": string(t.IdentityMode)}, err)
 }
 
 func tenantList(ctx context.Context, args []string, stdout, _ io.Writer) error {
@@ -194,12 +196,14 @@ func tokenIssue(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if errors.Is(err, usecase.ErrInvalidTokenRequest) {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
+	detail := map[string]any{"tenant": *tenant, "scope": *scope, "source": *source, "valid_days": *days}
 	if err != nil {
-		return err
+		return e.record(ctx, "token issue", detail, err)
 	}
 	fmt.Fprintf(stderr, "issued jti %s for %s (%s, %s), expires %s\n", t.JTI, t.Tenant, t.Scope, t.Source, t.ExpiresAt.Format(time.DateOnly))
 	fmt.Fprintln(stdout, raw)
-	return nil
+	detail["jti"], detail["kid"], detail["expires_at"] = t.JTI.String(), t.Kid, t.ExpiresAt.UTC().Format(time.RFC3339)
+	return e.record(ctx, "token issue", detail, nil)
 }
 
 func tokenRevoke(ctx context.Context, args []string, stdout, _ io.Writer) error {
@@ -217,11 +221,11 @@ func tokenRevoke(ctx context.Context, args []string, stdout, _ io.Writer) error 
 		return err
 	}
 	defer done()
-	if err := e.admin.RevokeToken(ctx, jti, time.Now()); err != nil {
-		return err
+	err = e.admin.RevokeToken(ctx, jti, time.Now())
+	if err == nil {
+		fmt.Fprintf(stdout, "token %s revoked\n", jti)
 	}
-	fmt.Fprintf(stdout, "token %s revoked\n", jti)
-	return nil
+	return e.record(ctx, "token revoke", map[string]any{"jti": jti.String()}, err)
 }
 
 func tokenList(ctx context.Context, args []string, stdout, _ io.Writer) error {
@@ -259,17 +263,19 @@ func keysInit(ctx context.Context, args []string, stdout, _ io.Writer) error {
 	}
 	defer done()
 	b := usecase.BootstrapKeys{Files: e.keys, Registry: postgres.KeyRegistry{DB: e.admin.DB}}
+	detail := map[string]any{}
 	for _, kind := range []usecase.KeyKind{usecase.PseudonymKey, usecase.SigningKey} {
 		kid, event, err := b.Execute(ctx, kind)
 		if err != nil {
-			return fmt.Errorf("%s keys: %w", kind, err)
+			return e.record(ctx, "keys init", detail, fmt.Errorf("%s keys: %w", kind, err))
 		}
+		detail[string(kind)] = map[string]any{"kid": kid, "event": string(event)}
 		fmt.Fprintf(stdout, "%s key %s: %s\n", kind, kid, event)
 		if event == usecase.KeyGenerated {
 			fmt.Fprintf(stdout, "  back up %s now: it is not in database backups\n", e.cfg.KeysDir)
 		}
 	}
-	return nil
+	return e.record(ctx, "keys init", detail, nil)
 }
 
 func retentionRun(ctx context.Context, args []string, stdout, _ io.Writer) error {
@@ -282,13 +288,13 @@ func retentionRun(ctx context.Context, args []string, stdout, _ io.Writer) error
 	}
 	defer done()
 	report, err := usecase.ApplyRetention{Store: postgres.Retention{DB: e.admin.DB}, Clock: system.Clock{}}.Execute(ctx)
-	if err != nil {
-		return err
-	}
-	if report.Skipped {
+	detail := map[string]any{"skipped": report.Skipped, "events_deleted": report.Events, "rejected_deleted": report.Rejected}
+	switch {
+	case err != nil:
+	case report.Skipped:
 		fmt.Fprintln(stdout, "skipped: another instance is running retention")
-		return nil
+	default:
+		fmt.Fprintf(stdout, "deleted %d events and %d rejected events\n", report.Events, report.Rejected)
 	}
-	fmt.Fprintf(stdout, "deleted %d events and %d rejected events\n", report.Events, report.Rejected)
-	return nil
+	return e.record(ctx, "retention run", detail, err)
 }

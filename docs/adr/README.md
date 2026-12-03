@@ -27,3 +27,4 @@ One file per decision, in the Nygard format: Status, Context, Decision, Conseque
 | [0021](0021-findings-dashboard.md) | Findings dashboard with live updates over SSE |
 | [0022](0022-dashboard-sign-in.md) | Dashboard sign-in: the token in a per-tenant cookie |
 | [0023](0023-dashboard-frontend.md) | Dashboard frontend: web platform, no build |
+| [0024](0024-admin-audit.md) | Audit of administrative commands |

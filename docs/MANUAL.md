@@ -137,6 +137,7 @@ the DSN is never printed.
 | `COLLECTOR_TS_FUTURE_TOLERANCE` | `5m` | Events dated further in the future are rejected. |
 | `COLLECTOR_TS_MAX_AGE` | `2160h` (90 days) | Older events are rejected. |
 | `COLLECTOR_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. |
+| `COLLECTOR_ADMIN_ACTOR` | `user@host` | `collector-admin` only: who is recorded in the audit. |
 
 Use `sslmode=verify-full` and `connect_timeout=3` in the DSNs, as in
 [`collector.env.example`](../deploy/collector.env.example).
@@ -260,12 +261,31 @@ Apache configuration must not buffer the stream: see `flushpackets=on` in
 Export or delete everything stored about one person:
 
 ```sh
-collector-admin person export --email someone@example.com > export.jsonl
-collector-admin person delete --email someone@example.com --yes
+collector-admin person export --email someone@example.com --reason "DSR-123" > export.jsonl
+collector-admin person delete --email someone@example.com --yes --reason "DSR-123"
 ```
 
 Both search the clear email and its HMAC under every usable pseudonym key.
-The email itself is never stored nor logged.
+The email itself is never stored nor logged. `--reason` (for example the
+ticket of the request) goes into the audit.
+
+## Audit
+
+Every `collector-admin` command that changes something, or reads a person's
+data, is recorded in the `admin_audit` table (ADR 0024): when, who, the
+command, `ok` or `failed`, and identifiers such as tenant, jti, kid and
+counts. Never an email address nor a token. The `collector_ingest` role can
+add rows, not change or delete them.
+
+```sh
+collector-admin audit list             # last 30 days
+collector-admin audit list --days 365
+```
+
+Who: `COLLECTOR_ADMIN_ACTOR` if set (useful with `podman exec`, where the OS
+user is the service user), otherwise `user@host`. If an action succeeds but
+its audit row cannot be written, the command prints its result and exits
+with an error saying the entry is missing.
 
 ## Keys
 
