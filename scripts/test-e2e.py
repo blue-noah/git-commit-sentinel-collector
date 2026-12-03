@@ -104,6 +104,7 @@ def scenario(container: str, port: str, work: Path) -> None:
     base = f"127.0.0.1:{port}/collector?sslmode=disable&connect_timeout=3"
     env = {**os.environ,
            "COLLECTOR_DB_DSN": f"postgres://collector_ingest:ingest@{base}",
+           "COLLECTOR_DB_REPORTS_DSN": f"postgres://collector_reports:reports@{base}",
            "COLLECTOR_DB_MIGRATE_DSN": f"postgres://collector_migrate:migrate@{base}",
            "COLLECTOR_KEYS_DIR": str(keys), "COLLECTOR_JWT_ISSUER": "collector-e2e",
            "COLLECTOR_JWT_AUDIENCE": "collector-ingest", "COLLECTOR_LISTEN_ADDR": LISTEN,
@@ -166,9 +167,38 @@ def scenario(container: str, port: str, work: Path) -> None:
         expect("token signed by the retired key still works", post(other, b"[]")[0] == 202)
         expect("person delete erases the events", admin("person", "delete", "--email", "DEV@example.com", "--yes") == "deleted 1 events")
 
+        # Dashboard (ADR 0021, ADR 0022): sign-in cookie, summary, live stream.
+        reader = admin("token", "issue", "--tenant", "div-a", "--scope", "reports:read", "--note", "e2e")
+        dash = f"http://{LISTEN}/v1/tenants/div-a/dashboard"
+        sign_in = urllib.request.Request(f"{dash}/login", data=f"token={reader}".encode(), method="POST",
+                                         headers={"Content-Type": "application/x-www-form-urlencoded"})
+        with urllib.request.urlopen(sign_in, timeout=10) as resp:
+            cookie = resp.headers["Set-Cookie"]
+        expect("sign-in sets a strict HttpOnly cookie", resp.status == 204 and cookie.startswith("__Secure-collector_dashboard=")
+               and "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path" not in cookie, cookie)
+        stream = urllib.request.urlopen(urllib.request.Request(f"{dash}/stream", headers={"Cookie": cookie.split(";")[0]}), timeout=10)
+        expect("stream opens", stream.headers["Content-Type"] == "text/event-stream" and stream.readline() == b"retry: 5000\n")
+        sent = uuid7()
+        post(fresh, json.dumps([event(sent, email="dash@example.com", repo={"kind": "personal"})]).encode())
+        line, deadline = b"", time.time() + 10
+        while time.time() < deadline and line != b"event: commit\n":
+            line = stream.readline()
+        commit = json.loads(stream.readline().removeprefix(b"data: "))
+        stream.close()
+        expect("a stored event is streamed without identity", commit["repo"] == {"kind": "personal"} and commit["outcome"] == "warned"
+               and "actor" not in commit and commit["findings"] == [{"rule": "subject-max-length", "level": "warn"}], commit)
+        with urllib.request.urlopen(urllib.request.Request(f"{dash}/summary?days=7", headers={"Authorization": f"Bearer {reader}"}), timeout=10) as resp:
+            summary = json.load(resp)
+        expect("summary counts the stored event", summary["outcomes"]["warned"] == 1 and summary["repos"][0]["repo"] == {"kind": "personal"}, summary)
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"{dash}/summary", headers={"Authorization": f"Bearer {fresh}"}), timeout=10)
+            expect("an ingest token cannot read the dashboard", False)
+        except urllib.error.HTTPError as err:
+            expect("an ingest token cannot read the dashboard", err.code == 403, err.code)
+
         with urllib.request.urlopen(f"http://{INTERNAL}/debug/vars", timeout=2) as resp:
             metrics = json.load(resp)
-        expect("metrics are exposed", metrics["collector_events_accepted"] == 2 and metrics["collector_breaker_state"] == "closed", metrics.get("collector_events_accepted"))
+        expect("metrics are exposed", metrics["collector_events_accepted"] == 3 and metrics["collector_breaker_state"] == "closed", metrics.get("collector_events_accepted"))
 
         # Fault injection (ADR 0010): a stopped database opens the breaker, then it recovers.
         sh("podman", "pause", container)
@@ -192,7 +222,7 @@ def scenario(container: str, port: str, work: Path) -> None:
             code = None
         logs = server.stderr.read() if server.stderr else ""
     expect("SIGTERM stops the server cleanly", code == 0, logs[-2000:])
-    expect("logs never hold the email or the token", "example.com" not in logs.lower() and token not in logs, "leak")
+    expect("logs never hold the email or the token", "example.com" not in logs.lower() and token not in logs and reader not in logs, "leak")
 
 
 def main() -> int:
@@ -215,6 +245,7 @@ def main() -> int:
             ALTER ROLE collector_ingest SET statement_timeout = '5s';
             ALTER ROLE collector_ingest SET lock_timeout = '1s';
             ALTER ROLE collector_ingest SET idle_in_transaction_session_timeout = '10s';
+            ALTER ROLE collector_reports SET statement_timeout = '30s';
         """
         sh("podman", "exec", name, "psql", "-U", "postgres", "-d", "collector", "-v", "ON_ERROR_STOP=1", "-c", roles)
         port = sh("podman", "port", name, "5432/tcp").splitlines()[0].rsplit(":", 1)[1]

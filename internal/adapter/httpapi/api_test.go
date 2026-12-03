@@ -27,6 +27,14 @@ func (fakeAuth) Verify(raw string) (usecase.Principal, error) {
 		return usecase.Principal{Tenant: "div-a", Source: "git-commit-sentinel", Scope: usecase.ScopeEventsWrite, TokenID: "t1"}, nil
 	case "other":
 		return usecase.Principal{Tenant: "div-a", Source: "git-commit-sentinel", Scope: usecase.ScopeEventsWrite, TokenID: "t2"}, nil
+	case "reader":
+		return usecase.Principal{Tenant: "div-a", Scope: usecase.ScopeReportsRead, TokenID: "t3", ExpiresAt: testNow.Add(365 * 24 * time.Hour)}, nil
+	case "reader-expiring":
+		return usecase.Principal{Tenant: "div-a", Scope: usecase.ScopeReportsRead, TokenID: "t4", ExpiresAt: testNow.Add(time.Hour)}, nil
+	case "reader-noexp":
+		return usecase.Principal{Tenant: "div-a", Scope: usecase.ScopeReportsRead, TokenID: "t6"}, nil
+	case "reader-b":
+		return usecase.Principal{Tenant: "div-b", Scope: usecase.ScopeReportsRead, TokenID: "t5"}, nil
 	default:
 		return usecase.Principal{}, errors.New("bad token")
 	}

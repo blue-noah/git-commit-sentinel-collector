@@ -21,6 +21,8 @@ type Principal struct {
 	Scope  string
 	// TokenID is the jti, the key of the per-token rate limit.
 	TokenID string
+	// ExpiresAt bounds the dashboard session (ADR 0022).
+	ExpiresAt time.Time
 }
 
 // IngestRequest is one POST of a batch.

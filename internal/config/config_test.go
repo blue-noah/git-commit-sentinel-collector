@@ -11,16 +11,20 @@ import (
 	"golang.org/x/time/rate"
 )
 
-const dsn = "postgres://ingest:s3cret@db:5432/collector?sslmode=disable"
+const (
+	dsn        = "postgres://ingest:s3cret@db:5432/collector?sslmode=disable"
+	reportsDSN = "postgres://reports:s3cret@db:5432/collector?sslmode=disable"
+)
 
 func env(vars map[string]string) Getenv { return func(k string) string { return vars[k] } }
 
 func minimal() map[string]string {
 	return map[string]string{
-		"COLLECTOR_DB_DSN":       dsn,
-		"COLLECTOR_KEYS_DIR":     "/home/svc/collector/keys",
-		"COLLECTOR_JWT_ISSUER":   "collector",
-		"COLLECTOR_JWT_AUDIENCE": "collector-ingest",
+		"COLLECTOR_DB_DSN":         dsn,
+		"COLLECTOR_DB_REPORTS_DSN": reportsDSN,
+		"COLLECTOR_KEYS_DIR":       "/home/svc/collector/keys",
+		"COLLECTOR_JWT_ISSUER":     "collector",
+		"COLLECTOR_JWT_AUDIENCE":   "collector-ingest",
 	}
 }
 
@@ -33,8 +37,8 @@ func TestLoadDefaults(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := Config{
-			DBDSN: dsn, KeysDir: "/home/svc/collector/keys", ListenAddr: "127.0.0.1:18473", InternalAddr: "127.0.0.1:18474",
-			JWTIssuer: "collector", JWTAudience: "collector-ingest", DBMaxConns: 10, RateLimit: 100, RateBurst: 500,
+			DBDSN: dsn, ReportsDSN: reportsDSN, KeysDir: "/home/svc/collector/keys", ListenAddr: "127.0.0.1:18473", InternalAddr: "127.0.0.1:18474",
+			JWTIssuer: "collector", JWTAudience: "collector-ingest", DBMaxConns: 10, ReportsMaxConns: 5, RateLimit: 100, RateBurst: 500,
 			TSFutureTol: 5 * time.Minute, TSMaxAge: 2160 * time.Hour, LogLevel: slog.LevelInfo, TokenPollPeriod: 5 * time.Second,
 		}
 		if c != want {
@@ -49,6 +53,7 @@ func TestLoadOverrides(t *testing.T) {
 		vars["COLLECTOR_LISTEN_ADDR"] = "127.0.0.1:9000"
 		vars["COLLECTOR_INTERNAL_ADDR"] = "127.0.0.1:9001"
 		vars["COLLECTOR_DB_MAX_CONNS"] = "20"
+		vars["COLLECTOR_DB_REPORTS_MAX_CONNS"] = "3"
 		vars["COLLECTOR_RATE_LIMIT"] = "250.5/s,1000"
 		vars["COLLECTOR_TS_FUTURE_TOLERANCE"] = "10m"
 		vars["COLLECTOR_TS_MAX_AGE"] = "720h"
@@ -57,7 +62,7 @@ func TestLoadOverrides(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.ListenAddr != "127.0.0.1:9000" || c.InternalAddr != "127.0.0.1:9001" || c.DBMaxConns != 20 ||
+		if c.ListenAddr != "127.0.0.1:9000" || c.InternalAddr != "127.0.0.1:9001" || c.DBMaxConns != 20 || c.ReportsMaxConns != 3 ||
 			c.RateLimit != rate.Limit(250.5) || c.RateBurst != 1000 || c.TSFutureTol != 10*time.Minute ||
 			c.TSMaxAge != 720*time.Hour || c.LogLevel != slog.LevelDebug {
 			t.Errorf("config = %+v", c)
@@ -123,7 +128,7 @@ func TestLoadErrors(t *testing.T) {
 	}
 	t.Run("given several problems when loading then all are reported", func(t *testing.T) {
 		_, err := Load(env(map[string]string{}), noFiles)
-		for _, name := range []string{"COLLECTOR_DB_DSN", "COLLECTOR_KEYS_DIR", "COLLECTOR_JWT_ISSUER", "COLLECTOR_JWT_AUDIENCE"} {
+		for _, name := range []string{"COLLECTOR_DB_DSN", "COLLECTOR_DB_REPORTS_DSN", "COLLECTOR_KEYS_DIR", "COLLECTOR_JWT_ISSUER", "COLLECTOR_JWT_AUDIENCE"} {
 			if !strings.Contains(err.Error(), name) {
 				t.Errorf("error lacks %s: %v", name, err)
 			}

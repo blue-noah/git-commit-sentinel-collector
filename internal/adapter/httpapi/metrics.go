@@ -18,6 +18,8 @@ type Metrics struct {
 	InFlight         expvar.Int
 	Responses        expvar.Map // by status code
 	LatencyMS        expvar.Map // le_10 … le_5000, inf
+	// DashboardStreams counts open SSE streams, kept out of InFlight and LatencyMS (ADR 0021).
+	DashboardStreams expvar.Int
 }
 
 // NewMetrics returns zeroed metrics with every latency bucket present.
@@ -41,6 +43,7 @@ func (m *Metrics) Publish(prefix string) {
 	expvar.Publish(prefix+"requests_in_flight", &m.InFlight)
 	expvar.Publish(prefix+"responses", &m.Responses)
 	expvar.Publish(prefix+"latency_ms", &m.LatencyMS)
+	expvar.Publish(prefix+"dashboard_streams", &m.DashboardStreams)
 }
 
 func (m *Metrics) observe(status int, d time.Duration) {

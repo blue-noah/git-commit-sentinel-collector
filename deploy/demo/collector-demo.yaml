@@ -42,6 +42,7 @@ data:
     ALTER ROLE collector_ingest SET lock_timeout = '1s';
     ALTER ROLE collector_ingest SET idle_in_transaction_session_timeout = '10s';
     ALTER ROLE collector_reports SET statement_timeout = '30s';
+    ALTER ROLE collector_reports SET idle_in_transaction_session_timeout = '10s';
     SQL
 ---
 apiVersion: v1
@@ -81,6 +82,8 @@ spec:
       env:
         - name: COLLECTOR_DB_DSN
           valueFrom: {secretKeyRef: {name: collector-demo-credentials, key: ingest-dsn}}
+        - name: COLLECTOR_DB_REPORTS_DSN
+          valueFrom: {secretKeyRef: {name: collector-demo-credentials, key: reports-dsn}}
         - name: COLLECTOR_DB_MIGRATE_DSN
           valueFrom: {secretKeyRef: {name: collector-demo-credentials, key: migrate-dsn}}
         - name: COLLECTOR_KEYS_DIR
