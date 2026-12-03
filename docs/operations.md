@@ -70,6 +70,23 @@ Runs every hour in the server (events 12 months, rejected events 90 days). On de
 (histogram buckets in ms), `collector_requests_in_flight`, `collector_breaker_state` and `collector_retention`.
 Logs are JSON lines in the user journal: `journalctl --user -u collector`.
 
+## Local demo
+
+PostgreSQL and the collector in one Podman pod, described with Kubernetes manifests
+([`deploy/demo/collector-demo.yaml`](../deploy/demo/collector-demo.yaml)):
+
+```sh
+scripts/demo.zsh up       # build the image, start the pod, create tenant "demo"
+scripts/demo.zsh token    # issue a token for tenant "demo"
+scripts/demo.zsh down     # stop; data, keys and credentials stay on the named volumes
+scripts/demo.zsh reset    # delete everything
+```
+
+The API answers on `http://127.0.0.1:18473/v1/tenants/demo/events`, metrics on `http://127.0.0.1:18474/debug/vars`.
+The pod restarts its containers on failure; after a reboot of the host or of the Podman machine run `up` again.
+Database passwords are random, created once and kept in the Podman secret `collector-demo-credentials`.
+SQL access: `podman exec -it collector-demo-postgres psql -U postgres -d collector`.
+
 ## Tests
 
 - `go test ./...`: everything that needs no database.
