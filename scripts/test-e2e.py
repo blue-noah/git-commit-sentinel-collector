@@ -165,7 +165,13 @@ def scenario(container: str, port: str, work: Path) -> None:
             time.sleep(0.2)
         expect("token signed by the new key works", post(fresh, b"[]")[0] == 202)
         expect("token signed by the retired key still works", post(other, b"[]")[0] == 202)
-        expect("person delete erases the events", admin("person", "delete", "--email", "DEV@example.com", "--yes") == "deleted 1 events")
+        expect("person delete erases the events",
+               admin("person", "delete", "--email", "DEV@example.com", "--yes", "--reason", "ticket-42") == "deleted 1 events")
+        audit = admin("audit", "list")
+        expect("the audit records the admin commands", all(c in audit for c in
+               ("tenant add", "keys init", "token issue", "token revoke", "retention run", "person export", "keys rotate", "person delete")), audit)
+        expect("the audit has the reason, never the email or a token",
+               "ticket-42" in audit and "example.com" not in audit.lower() and token not in audit, audit)
 
         # Dashboard (ADR 0021, ADR 0022): sign-in cookie, summary, live stream.
         reader = admin("token", "issue", "--tenant", "div-a", "--scope", "reports:read", "--note", "e2e")

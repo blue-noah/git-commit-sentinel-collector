@@ -53,3 +53,26 @@ func TestRun(t *testing.T) {
 		})
 	}
 }
+
+func TestActor(t *testing.T) {
+	t.Setenv("COLLECTOR_ADMIN_ACTOR", "alice (ticket-7)")
+	if got := actor(); got != "alice (ticket-7)" {
+		t.Errorf("actor() = %q, want the COLLECTOR_ADMIN_ACTOR value", got)
+	}
+	t.Setenv("COLLECTOR_ADMIN_ACTOR", "")
+	if got := actor(); got == "" || !strings.Contains(got, "@") {
+		t.Errorf("actor() = %q, want user@host", got)
+	}
+}
+
+func TestAuditListUsage(t *testing.T) {
+	t.Setenv("COLLECTOR_DB_DSN", "")
+	var stdout, stderr bytes.Buffer
+	if got := run(context.Background(), []string{"audit", "list", "--days", "0"}, &stdout, &stderr); got != 2 || !strings.Contains(stderr.String(), "--days") {
+		t.Errorf("audit list --days 0 = %d, stderr %q", got, stderr.String())
+	}
+	stderr.Reset()
+	if got := run(context.Background(), []string{"audit", "list"}, &stdout, &stderr); got != 1 || !strings.Contains(stderr.String(), "COLLECTOR_DB_DSN") {
+		t.Errorf("audit list without configuration = %d, stderr %q", got, stderr.String())
+	}
+}
