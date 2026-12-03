@@ -393,6 +393,11 @@ table {
       grid-column: 1;
       grid-row: auto;
     }
+
+    .meta {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
 }
 

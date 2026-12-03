@@ -122,9 +122,17 @@ try {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await shot(page, 'dashboard-dark');
   await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(() =>
+    [...document.querySelectorAll('body *')]
+      .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+      .slice(0, 3)
+      .map(
+        (el) => `${el.tagName.toLowerCase()}.${el.className} ${el.textContent.trim().slice(0, 40)}`
+      )
+  );
   check(
-    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    'layout: no horizontal scroll on a phone'
+    overflow.length === 0,
+    `layout: no horizontal scroll on a phone${overflow.length ? ` (${overflow.join('; ')})` : ''}`
   );
   await shot(page, 'dashboard-phone');
 

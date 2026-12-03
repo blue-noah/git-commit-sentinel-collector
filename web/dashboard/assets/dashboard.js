@@ -76,7 +76,7 @@ function render(s) {
   const known = new Set([...s.sources, state.source].filter(Boolean));
   sources.replaceChildren(
     new Option('All sources', ''),
-    ...[...known].sort().map((name) => new Option(name, name))
+    ...[...known].sort((a, b) => a.localeCompare(b)).map((name) => new Option(name, name))
   );
   sources.value = state.source;
   /** @type {HTMLSelectElement} */ (filters.elements.namedItem('days')).value = String(state.days);
@@ -146,20 +146,20 @@ filters.addEventListener('change', () => {
   state.days = data.get('days') === '30' ? 30 : 7;
   state.source = String(data.get('source') ?? '');
   remember();
-  start();
+  void start();
 });
 
 feed.addEventListener('statechange', (e) => {
   const live = /** @type {CustomEvent<'live' | 'reconnecting' | 'closed'>} */ (e).detail;
   setLive(live);
   // A stream closed by the server may mean the session ended.
-  if (live === 'closed') load();
+  if (live === 'closed') void load();
 });
-feed.addEventListener('resync', () => load());
+feed.addEventListener('resync', () => void load());
 feed.addEventListener('commit', () => {
   ref('feed-empty').hidden = true;
   clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(load, RELOAD_AFTER_COMMIT_MS);
+  reloadTimer = setTimeout(() => void load(), RELOAD_AFTER_COMMIT_MS);
 });
 
 ref('sign-in-form').addEventListener('submit', async (e) => {
@@ -188,4 +188,4 @@ ref('sign-out').addEventListener('click', async () => {
   showSignedIn(false);
 });
 
-start();
+void start();
