@@ -48,24 +48,43 @@ type keyTx struct {
 	tx *sql.Tx
 }
 
-func keyTable(kind usecase.KeyKind) (table, materialColumn string, err error) {
-	switch kind {
-	case usecase.PseudonymKey:
-		return "pseudonym_key", "fingerprint", nil
-	case usecase.SigningKey:
-		return "signing_key", "public_key", nil
-	default:
-		return "", "", fmt.Errorf("unknown key kind %q", kind)
+// keyQueries holds the statements of one key table, written out in full so
+// no SQL is ever assembled at run time.
+type keyQueries struct {
+	table, list, register, retire string
+}
+
+var keyTables = map[usecase.KeyKind]keyQueries{
+	usecase.PseudonymKey: {
+		table:    "pseudonym_key",
+		list:     `SELECT kid, fingerprint, status FROM pseudonym_key ORDER BY created_at, kid`,
+		register: `INSERT INTO pseudonym_key (kid, fingerprint, status) VALUES ($1, $2, 'active')`,
+		retire:   `UPDATE pseudonym_key SET status = 'retired', retired_at = now() WHERE status = 'active'`,
+	},
+	usecase.SigningKey: {
+		table:    "signing_key",
+		list:     `SELECT kid, public_key, status FROM signing_key ORDER BY created_at, kid`,
+		register: `INSERT INTO signing_key (kid, public_key, status) VALUES ($1, $2, 'active')`,
+		retire:   `UPDATE signing_key SET status = 'retired', retired_at = now() WHERE status = 'active'`,
+	},
+}
+
+func keyTable(kind usecase.KeyKind) (keyQueries, error) {
+	q, ok := keyTables[kind]
+	if !ok {
+		return keyQueries{}, fmt.Errorf("unknown key kind %q", kind)
 	}
+	return q, nil
 }
 
 // Keys implements usecase.KeyRegistryTx.
 func (k keyTx) Keys(ctx context.Context, kind usecase.KeyKind) ([]usecase.RegisteredKey, error) {
-	table, column, err := keyTable(kind)
+	q, err := keyTable(kind)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := k.tx.QueryContext(ctx, `SELECT kid, `+column+`, status FROM `+table+` ORDER BY created_at, kid`)
+	table := q.table
+	rows, err := k.tx.QueryContext(ctx, q.list)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", table, err)
 	}
@@ -88,25 +107,24 @@ func (k keyTx) Keys(ctx context.Context, kind usecase.KeyKind) ([]usecase.Regist
 
 // RegisterActive implements usecase.KeyRegistryTx.
 func (k keyTx) RegisterActive(ctx context.Context, kind usecase.KeyKind, kid string, material []byte) error {
-	table, column, err := keyTable(kind)
+	q, err := keyTable(kind)
 	if err != nil {
 		return err
 	}
-	_, err = k.tx.ExecContext(ctx, `INSERT INTO `+table+` (kid, `+column+`, status) VALUES ($1, $2, 'active')`, kid, material)
-	if err != nil {
-		return fmt.Errorf("registering %s %s: %w", table, kid, err)
+	if _, err := k.tx.ExecContext(ctx, q.register, kid, material); err != nil {
+		return fmt.Errorf("registering %s %s: %w", q.table, kid, err)
 	}
 	return nil
 }
 
 // RetireActive implements usecase.KeyRegistryTx.
 func (k keyTx) RetireActive(ctx context.Context, kind usecase.KeyKind) error {
-	table, _, err := keyTable(kind)
+	q, err := keyTable(kind)
 	if err != nil {
 		return err
 	}
-	if _, err := k.tx.ExecContext(ctx, `UPDATE `+table+` SET status = 'retired', retired_at = now() WHERE status = 'active'`); err != nil {
-		return fmt.Errorf("retiring the active key in %s: %w", table, err)
+	if _, err := k.tx.ExecContext(ctx, q.retire); err != nil {
+		return fmt.Errorf("retiring the active key in %s: %w", q.table, err)
 	}
 	return nil
 }
