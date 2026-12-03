@@ -52,6 +52,8 @@ metadata:
     app: collector-demo
 spec:
   restartPolicy: Always
+  # Neither container talks to the Kubernetes API.
+  automountServiceAccountToken: false
   containers:
     - name: postgres
       image: docker.io/library/postgres:17-alpine
@@ -71,6 +73,9 @@ spec:
           mountPath: /var/lib/postgresql/data
         - name: initdb
           mountPath: /docker-entrypoint-initdb.d
+      resources:
+        requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 256Mi}
+        limits: {memory: 256Mi, ephemeral-storage: 256Mi}
     - name: collector
       image: localhost/git-commit-sentinel-collector:demo
       env:
@@ -99,6 +104,9 @@ spec:
       volumeMounts:
         - name: keys
           mountPath: /var/lib/collector/keys
+      resources:
+        requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi}
+        limits: {memory: 128Mi, ephemeral-storage: 64Mi}
   volumes:
     - name: pgdata
       persistentVolumeClaim:

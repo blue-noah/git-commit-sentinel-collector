@@ -11,8 +11,6 @@ import (
 	"github.com/blue-noah/git-commit-sentinel-collector/internal/usecase"
 )
 
-const personIDs = `WITH ids AS (SELECT * FROM unnest($1::text[], $2::text[]) AS i(value, scheme))`
-
 func identityArrays(ids []usecase.Identity) (values, schemes any) {
 	v := make([]string, len(ids))
 	s := make([]string, len(ids))
@@ -25,7 +23,7 @@ func identityArrays(ids []usecase.Identity) (values, schemes any) {
 // EventsOf implements usecase.PersonStore.
 func (a Admin) EventsOf(ctx context.Context, ids []usecase.Identity) ([]usecase.PersonEvent, error) {
 	values, schemes := identityArrays(ids)
-	rows, err := a.DB.QueryContext(ctx, personIDs+`
+	rows, err := a.DB.QueryContext(ctx, `WITH ids AS (SELECT * FROM unnest($1::text[], $2::text[]) AS i(value, scheme))
 		SELECT tn.slug, e.client_event_id, e.ts, e.received_at, e.actor_identity_scheme,
 			e.repo_kind, coalesce(e.repo_host, ''), coalesce(e.repo_path, ''), e.outcome,
 			e.tool_name, e.tool_version, e.git_version, e.os, e.arch,
@@ -67,7 +65,7 @@ func (a Admin) EventsOf(ctx context.Context, ids []usecase.Identity) ([]usecase.
 // DeleteEventsOf implements usecase.PersonStore; findings follow by cascade.
 func (a Admin) DeleteEventsOf(ctx context.Context, ids []usecase.Identity) (int64, error) {
 	values, schemes := identityArrays(ids)
-	res, err := a.DB.ExecContext(ctx, personIDs+`
+	res, err := a.DB.ExecContext(ctx, `WITH ids AS (SELECT * FROM unnest($1::text[], $2::text[]) AS i(value, scheme))
 		DELETE FROM event e USING ids
 		WHERE e.actor_identity = ids.value AND e.actor_identity_scheme = ids.scheme`, values, schemes)
 	if err != nil {
