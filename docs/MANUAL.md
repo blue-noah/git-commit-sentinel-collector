@@ -348,3 +348,8 @@ request: `journalctl --user -u collector | grep <trace_id>`.
 - `scripts/test-e2e.py`: the real binaries end to end, against a throwaway
   Podman container.
 - Load tests: [`loadtest/`](../loadtest).
+- Dashboard page ([`web/dashboard`](../web/dashboard), no build step): `go run
+  ./web/devserver` serves it with in-memory data and live commits on
+  `http://localhost:18480/v1/tenants/demo/dashboard/` (token `demo`).
+  `pnpm install`, then `pnpm run lint`, `pnpm run format:check` and
+  `pnpm run smoke` (Playwright; once: `pnpm exec playwright install chromium`).

@@ -3,3 +3,4 @@
 docs
 loadtest
 *.out
+node_modules

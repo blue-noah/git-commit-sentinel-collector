@@ -1,0 +1,19 @@
+{
+  "name": "git-commit-sentinel-collector-dashboard",
+  "private": true,
+  "type": "module",
+  "description": "Development tooling for the dashboard in web/dashboard (ADR 0023). Nothing here is shipped.",
+  "packageManager": "pnpm@12.9.0",
+  "scripts": {
+    "lint": "eslint web scripts/dashboard-smoke.mjs",
+    "format": "prettier --write web scripts/dashboard-smoke.mjs",
+    "format:check": "prettier --check web scripts/dashboard-smoke.mjs",
+    "smoke": "node scripts/dashboard-smoke.mjs"
+  },
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "globals": "17.13.0",
+    "playwright": "1.63.0",
+    "prettier": "3.10.1"
+  }
+}
