@@ -37,14 +37,16 @@ type Authenticator interface {
 
 // API serves POST /v1/tenants/{tenant}/events.
 type API struct {
-	Ingest   Ingester
-	Auth     Authenticator
-	Log      *slog.Logger
-	Metrics  *Metrics
-	Rate     rate.Limit
-	Burst    int
-	slots    chan struct{}
-	limiters sync.Map // jti → *rate.Limiter
+	Ingest  Ingester
+	Auth    Authenticator
+	Log     *slog.Logger
+	Metrics *Metrics
+	Rate    rate.Limit
+	Burst   int
+	// Dashboard is optional: without it the dashboard routes are not served.
+	Dashboard *Dashboard
+	slots     chan struct{}
+	limiters  sync.Map // jti → *rate.Limiter
 }
 
 // NewAPI bounds concurrent ingests to maxInFlight; beyond it requests get 503.
@@ -59,6 +61,9 @@ func NewAPI(ingest Ingester, auth Authenticator, log *slog.Logger, metrics *Metr
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/tenants/{tenant}/events", a.ingest)
+	if a.Dashboard != nil {
+		a.Dashboard.register(mux, a)
+	}
 	return a.middleware(mux)
 }
 
@@ -67,6 +72,7 @@ type errorCode string
 
 const (
 	codeNotFound         errorCode = "not_found"
+	codeInvalidRequest   errorCode = "invalid_request"
 	codeUnauthenticated  errorCode = "unauthenticated"
 	codeForbidden        errorCode = "forbidden"
 	codeRateLimited      errorCode = "rate_limited"
@@ -78,6 +84,7 @@ const (
 // statusOf is the single table mapping errors to responses (ADR 0017).
 var statusOf = map[errorCode]int{
 	codeNotFound:         http.StatusNotFound,
+	codeInvalidRequest:   http.StatusBadRequest,
 	codeUnauthenticated:  http.StatusUnauthorized,
 	codeForbidden:        http.StatusForbidden,
 	codeRateLimited:      http.StatusTooManyRequests,
@@ -92,6 +99,10 @@ func codeOf(err error) errorCode {
 		return codeForbidden
 	case errors.Is(err, usecase.ErrStoreUnavailable):
 		return codeStoreUnavailable
+	case errors.Is(err, usecase.ErrInvalidReportRequest):
+		return codeInvalidRequest
+	case errors.Is(err, usecase.ErrFeedBusy):
+		return codeBusy
 	default:
 		return codeInternal
 	}
@@ -102,6 +113,8 @@ type requestLog struct {
 	tenant, source string
 	result         usecase.IngestResult
 	cause          error
+	// stream marks a long-lived response, kept out of the latency histogram.
+	stream bool
 }
 
 type logKey struct{}
@@ -212,6 +225,9 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
+// Unwrap lets http.ResponseController flush and set deadlines (ADR 0021).
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
 func (s *statusRecorder) Write(b []byte) (int, error) {
 	if s.status == 0 {
 		s.status = http.StatusOK
@@ -240,7 +256,9 @@ func (a *API) middleware(next http.Handler) http.Handler {
 			}
 			a.Metrics.InFlight.Add(-1)
 			elapsed := time.Since(start)
-			a.Metrics.observe(rec.status, elapsed)
+			if !rl.stream {
+				a.Metrics.observe(rec.status, elapsed)
+			}
 			a.logRequest(r, rl, trace, rec.status, elapsed)
 		}()
 		next.ServeHTTP(rec, r)

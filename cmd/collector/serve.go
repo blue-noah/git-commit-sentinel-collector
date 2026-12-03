@@ -19,6 +19,7 @@ import (
 	"github.com/blue-noah/git-commit-sentinel-collector/internal/buildinfo"
 	"github.com/blue-noah/git-commit-sentinel-collector/internal/config"
 	"github.com/blue-noah/git-commit-sentinel-collector/internal/usecase"
+	"github.com/blue-noah/git-commit-sentinel-collector/web"
 )
 
 // Server timeouts (ADR 0010).
@@ -48,6 +49,11 @@ func serve(ctx context.Context, logOut io.Writer) error {
 		return err
 	}
 	defer db.Close()
+	reportsDB, err := postgres.OpenReports(cfg.ReportsDSN, cfg.ReportsMaxConns)
+	if err != nil {
+		return err
+	}
+	defer reportsDB.Close()
 
 	keys := keyfiles.Dir(cfg.KeysDir)
 	bootstrap := usecase.BootstrapKeys{Files: keys, Registry: postgres.KeyRegistry{DB: db}}
@@ -77,6 +83,14 @@ func serve(ctx context.Context, logOut io.Writer) error {
 	publishBreaker(breaker)
 	verifier := jwtauth.Verifier{Issuer: cfg.JWTIssuer, Audience: cfg.JWTAudience, Trust: trust, Now: time.Now}
 	api := httpapi.NewAPI(ingest, verifier, log, metrics, cfg.RateLimit, cfg.RateBurst, cfg.DBMaxConns+inFlightHeadroom)
+	// The dashboard reads with its own pool and role (ADR 0021).
+	reports := postgres.Reports{DB: reportsDB}
+	reportTenants := postgres.Store{DB: reportsDB, Breaker: postgres.NewBreaker()}
+	feed := &usecase.Feed{}
+	api.Dashboard = &httpapi.Dashboard{
+		Summary: usecase.ReadSummary{Tenants: reportTenants, Store: reports, Clock: system.Clock{}},
+		Tenants: reportTenants, Feed: feed, Assets: web.Dashboard(),
+	}
 
 	ready := map[string]httpapi.ReadinessCheck{
 		"database": db.PingContext,
@@ -103,8 +117,15 @@ func serve(ctx context.Context, logOut io.Writer) error {
 	background.Go(func() {
 		trust.Run(runCtx, cfg.DBDSN, func(err error) { log.Error("token registry refresh failed", "cause", err.Error()) })
 	})
+	background.Go(func() {
+		postgres.EventFeed{Reports: reports, Feed: feed}.Run(runCtx, cfg.ReportsDSN, func(err error) {
+			log.Warn("dashboard live updates interrupted", "cause", err.Error())
+		})
+	})
 
 	public := newServer(cfg.ListenAddr, api.Handler(), log)
+	// Open streams never end on their own: close them when shutdown starts.
+	public.RegisterOnShutdown(feed.Close)
 	internal := newServer(cfg.InternalAddr, httpapi.InternalHandler(buildinfo.Current(), ready), log)
 	errs := make(chan error, 2)
 	for _, s := range []*http.Server{public, internal} {

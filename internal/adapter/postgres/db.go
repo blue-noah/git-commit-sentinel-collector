@@ -28,11 +28,21 @@ const (
 // Open returns a pool of at most maxConns connections. It does not connect:
 // the first query does, and its failure is reported to the circuit breaker.
 func Open(dsn string, maxConns int) (*sql.DB, error) {
+	return open(dsn, maxConns, ioTimeout)
+}
+
+// OpenReports is Open for the reports role, whose reads last up to
+// ReportTimeout (ADR 0021).
+func OpenReports(dsn string, maxConns int) (*sql.DB, error) {
+	return open(dsn, maxConns, ReportTimeout+time.Second)
+}
+
+func open(dsn string, maxConns int, timeout time.Duration) (*sql.DB, error) {
 	connector, err := pq.NewConnector(dsn)
 	if err != nil {
 		return nil, errors.New("opening database: invalid DSN")
 	}
-	connector.Dialer(deadlineDialer{timeout: ioTimeout})
+	connector.Dialer(deadlineDialer{timeout: timeout})
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(maxConns)

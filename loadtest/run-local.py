@@ -86,6 +86,7 @@ def main() -> int:
             base = f"127.0.0.1:{port}/collector?sslmode=disable&connect_timeout=3"
             env = {**os.environ,
                    "COLLECTOR_DB_DSN": f"postgres://collector_ingest:ingest@{base}",
+                   "COLLECTOR_DB_REPORTS_DSN": f"postgres://collector_reports:reports@{base}",
                    "COLLECTOR_DB_MIGRATE_DSN": f"postgres://collector_migrate:migrate@{base}",
                    "COLLECTOR_KEYS_DIR": str(keys), "COLLECTOR_JWT_ISSUER": "loadtest",
                    "COLLECTOR_JWT_AUDIENCE": "loadtest", "COLLECTOR_LISTEN_ADDR": LISTEN,

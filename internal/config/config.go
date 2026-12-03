@@ -18,12 +18,14 @@ import (
 // Config is the validated configuration of the server.
 type Config struct {
 	DBDSN           string
+	ReportsDSN      string
 	KeysDir         string
 	ListenAddr      string
 	InternalAddr    string
 	JWTIssuer       string
 	JWTAudience     string
 	DBMaxConns      int
+	ReportsMaxConns int
 	RateLimit       rate.Limit
 	RateBurst       int
 	TSFutureTol     time.Duration
@@ -50,12 +52,14 @@ func Load(getenv Getenv, readFile ReadFile) (Config, error) {
 	l := &loader{getenv: getenv, readFile: readFile}
 	c := Config{
 		DBDSN:           l.dsn("COLLECTOR_DB_DSN", true),
+		ReportsDSN:      l.dsn("COLLECTOR_DB_REPORTS_DSN", true),
 		KeysDir:         l.required("COLLECTOR_KEYS_DIR"),
 		ListenAddr:      l.addr("COLLECTOR_LISTEN_ADDR", "127.0.0.1:18473"),
 		InternalAddr:    l.addr("COLLECTOR_INTERNAL_ADDR", "127.0.0.1:18474"),
 		JWTIssuer:       l.required("COLLECTOR_JWT_ISSUER"),
 		JWTAudience:     l.required("COLLECTOR_JWT_AUDIENCE"),
 		DBMaxConns:      l.positiveInt("COLLECTOR_DB_MAX_CONNS", 10),
+		ReportsMaxConns: l.positiveInt("COLLECTOR_DB_REPORTS_MAX_CONNS", 5),
 		TSFutureTol:     l.duration("COLLECTOR_TS_FUTURE_TOLERANCE", 5*time.Minute),
 		TSMaxAge:        l.duration("COLLECTOR_TS_MAX_AGE", 2160*time.Hour),
 		LogLevel:        l.level("COLLECTOR_LOG_LEVEL"),
@@ -185,12 +189,14 @@ func (l *loader) rateLimit(name string, defRate float64, defBurst int) (rate.Lim
 func (c Config) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("db_dsn", "<set>"),
+		slog.String("db_reports_dsn", "<set>"),
 		slog.String("keys_dir", c.KeysDir),
 		slog.String("listen_addr", c.ListenAddr),
 		slog.String("internal_addr", c.InternalAddr),
 		slog.String("jwt_issuer", c.JWTIssuer),
 		slog.String("jwt_audience", c.JWTAudience),
 		slog.Int("db_max_conns", c.DBMaxConns),
+		slog.Int("db_reports_max_conns", c.ReportsMaxConns),
 		slog.Float64("rate_limit_per_s", float64(c.RateLimit)),
 		slog.Int("rate_burst", c.RateBurst),
 		slog.Duration("ts_future_tolerance", c.TSFutureTol),

@@ -11,6 +11,7 @@ How to install, run and integrate the collector. Why it's built this way:
 - [Tenants and tokens](#tenants-and-tokens)
 - [Connect git-commit-sentinel](#connect-git-commit-sentinel)
 - [Ingest API](#ingest-api)
+- [Dashboard](#dashboard)
 - [Personal data](#personal-data)
 - [Keys](#keys)
 - [Retention](#retention)
@@ -41,13 +42,17 @@ manifests ([`deploy/demo/collector-demo.yaml`](../deploy/demo/collector-demo.yam
 
 ```sh
 scripts/demo.zsh up       # build the image, start the pod, create tenant "demo"
-scripts/demo.zsh token    # issue a token for tenant "demo"
+scripts/demo.zsh token    # issue an ingest token for tenant "demo"
+scripts/demo.zsh reports-token   # issue a dashboard token for tenant "demo"
 scripts/demo.zsh down     # stop; data, keys and credentials stay on the named volumes
 scripts/demo.zsh reset    # delete everything
 ```
 
 The API answers on `http://127.0.0.1:18473/v1/tenants/demo/events`, metrics
-on `http://127.0.0.1:18474/debug/vars`. Point git-commit-sentinel at it:
+on `http://127.0.0.1:18474/debug/vars`, the dashboard on
+`http://localhost:18473/v1/tenants/demo/dashboard/` (use `localhost`: the
+browser keeps the session cookie only on a secure origin, and Safari needs
+HTTPS). Point git-commit-sentinel at it:
 
 ```sh
 GIT_COMMIT_SENTINEL_TELEMETRY_TOKEN=$(scripts/demo.zsh token) \
@@ -70,7 +75,8 @@ checked against `SHA256SUMS`.
 
 1. A DBA creates the database and runs [`deploy/roles.sql`](../deploy/roles.sql)
    with real passwords. It creates the roles `collector_migrate` (schema
-   owner), `collector_ingest` and `collector_reports`, with their timeouts.
+   owner), `collector_ingest` (ingest) and `collector_reports` (dashboard),
+   with their timeouts.
 2. An administrator enables lingering for the service user:
    `loginctl enable-linger <user>`.
 3. As the service user:
@@ -118,6 +124,7 @@ the DSN is never printed.
 | Variable | Default | |
 |---|---|---|
 | `COLLECTOR_DB_DSN` | required | `postgres://` URL of the `collector_ingest` role. Or `COLLECTOR_DB_DSN_FILE` with a path to a file holding it. |
+| `COLLECTOR_DB_REPORTS_DSN` | required | `postgres://` URL of the `collector_reports` role, for the dashboard. Also `_FILE`. |
 | `COLLECTOR_DB_MIGRATE_DSN` | required by `migrate` | `postgres://` URL of the `collector_migrate` role. Also `_FILE`. |
 | `COLLECTOR_KEYS_DIR` | required | Directory of the signing and pseudonym keys. |
 | `COLLECTOR_JWT_ISSUER` | required | `iss` of the tokens it issues and accepts. |
@@ -125,6 +132,7 @@ the DSN is never printed.
 | `COLLECTOR_LISTEN_ADDR` | `127.0.0.1:18473` | Public API, behind Apache. |
 | `COLLECTOR_INTERNAL_ADDR` | `127.0.0.1:18474` | `/livez`, `/readyz`, `/debug/vars`. Never expose it. |
 | `COLLECTOR_DB_MAX_CONNS` | `10` | Ingest connection pool size. |
+| `COLLECTOR_DB_REPORTS_MAX_CONNS` | `5` | Dashboard connection pool size. |
 | `COLLECTOR_RATE_LIMIT` | `100/s,500` | Per token: requests per second, burst. |
 | `COLLECTOR_TS_FUTURE_TOLERANCE` | `5m` | Events dated further in the future are rejected. |
 | `COLLECTOR_TS_MAX_AGE` | `2160h` (90 days) | Older events are rejected. |
@@ -219,6 +227,34 @@ for the operator:
 Clients should time out after 10 s; the server finishes within 8 s of
 receiving the body.
 
+## Dashboard
+
+A page per tenant with what git-commit-sentinel finds: commits by outcome,
+findings by rule and level, the most affected repositories over the last 7
+or 30 days, and the latest commits, updated live. Personal and local
+repositories are counted as two groups; no author identity is ever shown.
+
+1. Issue a reading token: `collector-admin token issue --tenant division-a --scope reports:read --note "dashboard"`.
+2. Open `https://<host>/git-commit-sentinel-collector/v1/tenants/division-a/dashboard/`
+   and paste the token.
+
+The token is kept in an `HttpOnly` cookie for 8 hours (less if it expires
+earlier) and checked on every request: revoking it signs the reader out.
+Each tenant has its own cookie. Scripts can call the same routes with
+`Authorization: Bearer <token>`:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" \
+  "https://<host>/git-commit-sentinel-collector/v1/tenants/division-a/dashboard/summary?days=30"
+```
+
+`summary` takes `days` (`7` or `30`) and `source` (a `tool.name`);
+`stream` is a Server-Sent Events stream with one `commit` event per stored
+event, and `resync` when updates may have been missed. Live updates come
+from PostgreSQL `LISTEN/NOTIFY`, so they work with several instances. The
+Apache configuration must not buffer the stream: see `flushpackets=on` in
+[`deploy/apache.conf`](../deploy/apache.conf).
+
 ## Personal data
 
 Export or delete everything stored about one person:
@@ -273,7 +309,8 @@ On the internal port only:
 | `collector_events_accepted`, `_duplicate`, `_rejected`, `_mismatched` | Events since start. |
 | `collector_responses` | Responses by status code. |
 | `collector_latency_ms` | Histogram: `le_10` … `le_5000`, `inf`, in ms. |
-| `collector_requests_in_flight` | Requests being served. |
+| `collector_requests_in_flight` | Requests being served, without dashboard streams. |
+| `collector_dashboard_streams` | Open dashboard streams (at most 100 per instance). |
 | `collector_breaker_state` | `closed`, `open`, `half-open`. Open: answers `503` without touching the database. |
 | `collector_retention` | Last retention run. |
 
@@ -299,6 +336,8 @@ request: `journalctl --user -u collector | grep <trace_id>`.
 | Many `429` | One token sends more than `COLLECTOR_RATE_LIMIT`: raise it, or give each sending system its own token. |
 | Many `503` with the database healthy | More concurrent requests than the pool allows: raise `COLLECTOR_DB_MAX_CONNS` (and the role's connection limit) or add an instance. |
 | Apache answers `413` | Its `LimitRequestBody` is below the collector's 2 MiB: use the value in `deploy/apache.conf`. |
+| Dashboard: the sign-in succeeds but the page asks again | The browser refused the `Secure` cookie: open the page over HTTPS, or on `localhost` (not `127.0.0.1`) for the demo. |
+| Dashboard: no live updates | Apache buffers the stream (add `flushpackets=on`, see `deploy/apache.conf`), or the instance lost its `LISTEN` connection (warning "dashboard live updates interrupted" in the log; it reconnects by itself). |
 | Apache answers `502`/`504` | The collector is down or slow: `systemctl --user status collector`, `/readyz`. |
 
 ## Tests

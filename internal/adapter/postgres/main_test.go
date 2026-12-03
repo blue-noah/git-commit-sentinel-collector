@@ -16,9 +16,11 @@ import (
 // throwaway database). Each run resets the schema and applies the migrations,
 // then the store is exercised as collector_ingest to check the grants too.
 var (
-	adminDB   *sql.DB
-	ingestDB  *sql.DB
-	ingestDSN string
+	adminDB    *sql.DB
+	ingestDB   *sql.DB
+	ingestDSN  string
+	reportsDB  *sql.DB
+	reportsDSN string
 )
 
 const skipMessage = "COLLECTOR_TEST_DSN is not set: run scripts/test-postgres.sh to test against PostgreSQL"
@@ -73,6 +75,12 @@ func runWithDatabase(m *testing.M, dsn string) (int, error) {
 		return 0, err
 	}
 	defer ingestDB.Close()
+	u.User = url.UserPassword("collector_reports", "reports")
+	reportsDSN = u.String()
+	if reportsDB, err = OpenReports(reportsDSN, 4); err != nil {
+		return 0, err
+	}
+	defer reportsDB.Close()
 	return m.Run(), nil
 }
 
