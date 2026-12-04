@@ -42,6 +42,7 @@ manifests ([`deploy/demo/collector-demo.yaml`](../deploy/demo/collector-demo.yam
 
 ```sh
 scripts/demo.zsh up       # build the image, start the pod, create tenant "demo"
+scripts/demo.zsh show     # up, send 400 plausible events (show N for more), open the dashboard
 scripts/demo.zsh token    # issue an ingest token for tenant "demo"
 scripts/demo.zsh reports-token   # issue a dashboard token for tenant "demo"
 scripts/demo.zsh down     # stop; data, keys and credentials stay on the named volumes
@@ -52,7 +53,15 @@ The API answers on `http://127.0.0.1:18473/v1/tenants/demo/events`, metrics
 on `http://127.0.0.1:18474/debug/vars`, the dashboard on
 `http://localhost:18473/v1/tenants/demo/dashboard/` (use `localhost`: the
 browser keeps the session cookie only on a secure origin, and Safari needs
-HTTPS). Point git-commit-sentinel at it:
+HTTPS).
+
+`show` is the quickest look at the dashboard: it runs `up`, sends events
+spread over the last 30 days (several repositories, both sources, every
+rule; [`scripts/demo-seed.py`](../scripts/demo-seed.py)), copies a dashboard
+token to the clipboard and opens the page: paste the token in the sign-in
+form. Each run adds more events.
+
+Point git-commit-sentinel at it:
 
 ```sh
 GIT_COMMIT_SENTINEL_TELEMETRY_TOKEN=$(scripts/demo.zsh token) \
