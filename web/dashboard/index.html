@@ -77,47 +77,49 @@
         </dl>
       </section>
 
-      <div class="columns">
-        <section aria-labelledby="rules-title">
-          <h2 id="rules-title">Findings by rule</h2>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Rule</th>
-                <th scope="col" class="num">Warn</th>
-                <th scope="col" class="num">Error</th>
-                <th scope="col"><span class="visually-hidden">Share</span></th>
-              </tr>
-            </thead>
-            <tbody data-ref="rules"></tbody>
-          </table>
-          <p class="empty" data-ref="rules-empty" hidden>No findings in this period.</p>
-        </section>
+      <div class="panels">
+        <div class="columns">
+          <section aria-labelledby="rules-title">
+            <h2 id="rules-title">Findings by rule</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Rule</th>
+                  <th scope="col" class="num">Warn</th>
+                  <th scope="col" class="num">Error</th>
+                  <th scope="col"><span class="visually-hidden">Share</span></th>
+                </tr>
+              </thead>
+              <tbody data-ref="rules"></tbody>
+            </table>
+            <p class="empty" data-ref="rules-empty" hidden>No findings in this period.</p>
+          </section>
 
-        <section aria-labelledby="repos-title">
-          <h2 id="repos-title">Most affected repositories</h2>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Repository</th>
-                <th scope="col" class="num">Commits</th>
-                <th scope="col" class="num">Warned</th>
-                <th scope="col" class="num">Rejected</th>
-              </tr>
-            </thead>
-            <tbody data-ref="repos"></tbody>
-          </table>
-          <p class="empty" data-ref="repos-empty" hidden>No commits in this period.</p>
+          <section aria-labelledby="repos-title">
+            <h2 id="repos-title">Most affected repositories</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Repository</th>
+                  <th scope="col" class="num">Commits</th>
+                  <th scope="col" class="num">Warned</th>
+                  <th scope="col" class="num">Rejected</th>
+                </tr>
+              </thead>
+              <tbody data-ref="repos"></tbody>
+            </table>
+            <p class="empty" data-ref="repos-empty" hidden>No commits in this period.</p>
+          </section>
+        </div>
+
+        <section class="feed-panel" aria-labelledby="feed-title">
+          <h2 id="feed-title">Latest commits</h2>
+          <commit-feed data-ref="feed">
+            <ol class="feed" aria-live="polite" aria-relevant="additions"></ol>
+          </commit-feed>
+          <p class="empty" data-ref="feed-empty" hidden>No commits in this period.</p>
         </section>
       </div>
-
-      <section aria-labelledby="feed-title">
-        <h2 id="feed-title">Latest commits</h2>
-        <commit-feed data-ref="feed">
-          <ol class="feed" aria-live="polite" aria-relevant="additions"></ol>
-        </commit-feed>
-        <p class="empty" data-ref="feed-empty" hidden>No commits in this period.</p>
-      </section>
     </main>
 
     <template id="commit-row">
