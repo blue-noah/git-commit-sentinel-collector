@@ -94,11 +94,16 @@ hook_token() {
 
 case ${1:-} in
   up)
-    podman build -q -t localhost/git-commit-sentinel-collector:demo -f $ROOT/deploy/demo/Containerfile $ROOT >/dev/null
-    if podman secret exists $SECRET; then add_reports_dsn; else credentials; fi
-    podman kube play --replace $MANIFEST >/dev/null
+    echo "building the image..." >&2
+    podman build -q -t localhost/git-commit-sentinel-collector:demo -f $ROOT/deploy/demo/Containerfile $ROOT >/dev/null \
+      || { echo "ERROR: podman build failed (output above); is the Podman machine running? podman machine start" >&2; exit 1 }
+    if podman secret exists $SECRET; then add_reports_dsn; else echo "creating credentials..." >&2; credentials; fi
+    echo "starting the pod..." >&2
+    podman kube play --replace $MANIFEST >/dev/null \
+      || { echo "ERROR: podman kube play $MANIFEST failed (output above)" >&2; exit 1 }
+    echo "waiting for the collector (up to 2 minutes)..." >&2
     for _ in {1..60}; do curl -fs 127.0.0.1:18474/readyz >/dev/null && break; sleep 2; done
-    curl -fs 127.0.0.1:18474/readyz >/dev/null || { echo "ERROR: collector not ready, see: podman logs collector-demo-collector" >&2; exit 1; }
+    curl -fs 127.0.0.1:18474/readyz >/dev/null || { echo "ERROR: collector not ready after 2 minutes, see: podman logs collector-demo-collector" >&2; exit 1; }
     $ADMIN tenant list | grep -q '^demo\b' || $ADMIN tenant add --slug demo --name Demo >&2
     echo "collector ready: http://127.0.0.1:18473/v1/tenants/demo/events (metrics: http://127.0.0.1:18474/debug/vars)" >&2
     echo "dashboard: http://localhost:18473/v1/tenants/demo/dashboard/ (sign in with: scripts/demo.zsh reports-token)" >&2

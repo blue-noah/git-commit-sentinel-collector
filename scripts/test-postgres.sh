@@ -25,4 +25,5 @@ port="$(podman port "$name" 5432/tcp | head -1 | sed 's/.*://')"
 export COLLECTOR_TEST_DSN="postgres://postgres:${password}@127.0.0.1:${port}/collector_test?sslmode=disable&connect_timeout=3"
 
 cd "${0:A:h}/.."
-go test -count=1 "$@" ./...
+echo "running go test against $name (port $port)" >&2
+go test -count=1 "$@" ./... || { echo "ERROR: tests failed against PostgreSQL in $name (output above)" >&2; exit 1 }

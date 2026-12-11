@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Enforces ADR 0016 coverage gates on a Go cover profile:
 #   entity and usecase at 100%, total (without adapter/postgres, cmd/ and the web/devserver dev tool) at least 95%.
+# DEBUG=1 traces every command.
 set -euo pipefail
+[[ "${DEBUG:-0}" == 0 ]] || set -x
 
 profile="${1:?usage: check-coverage.sh <coverprofile>}"
 module="github.com/blue-noah/git-commit-sentinel-collector"
