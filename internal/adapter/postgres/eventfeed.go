@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"uuid"
@@ -23,17 +24,14 @@ type EventFeed struct {
 
 // Run listens until ctx ends. After a lost connection the subscribers are
 // told to resync: notifications sent meanwhile are gone.
-func (f EventFeed) Run(ctx context.Context, dsn string, onError func(error)) {
-	listener := pq.NewListener(dsn, time.Second, time.Minute, func(_ pq.ListenerEventType, err error) {
-		if err != nil {
-			onError(fmt.Errorf("event notifications: %w", err))
-		}
-	})
+func (f EventFeed) Run(ctx context.Context, dsn string, log *slog.Logger) {
+	log = log.With("listener", eventChannel)
+	listener := pq.NewListener(dsn, time.Second, time.Minute, listenerEvents(log))
 	defer listener.Close()
 	// As in TrustCache.Run: Listen blocks while the database is down.
 	go func() {
 		if err := listener.Listen(eventChannel); err != nil && ctx.Err() == nil {
-			onError(fmt.Errorf("listening for new events: %w", err))
+			log.Error("listening for new events failed", "cause", err.Error())
 		}
 	}()
 	for {
@@ -42,32 +40,51 @@ func (f EventFeed) Run(ctx context.Context, dsn string, onError func(error)) {
 			return
 		case n := <-listener.Notify:
 			if n == nil { // reconnected
-				f.Feed.Resync()
+				f.resync(log, "reconnected")
 				continue
 			}
-			if err := f.deliver(ctx, n.Extra); err != nil {
-				onError(err)
-				f.Feed.Resync()
+			delivered, dropped, err := f.deliver(ctx, n.Extra)
+			if err != nil {
+				log.Warn("dashboard live update failed", "cause", err.Error())
+				f.resync(log, "live update failed")
+				continue
 			}
+			logDropped(log, dropped)
+			log.Debug("dashboard live update", "commits", delivered, "streams", f.Feed.Len())
 		}
 	}
 }
 
-func (f EventFeed) deliver(ctx context.Context, payload string) error {
+func (f EventFeed) resync(log *slog.Logger, reason string) {
+	dropped := f.Feed.Resync()
+	logDropped(log, dropped)
+	log.Info("dashboard streams told to resync", "reason", reason, "streams", f.Feed.Len())
+}
+
+// logDropped reports the streams dropped because they fell behind: the
+// dashboard reconnects, so it is a warning about the reader, not the collector.
+func logDropped(log *slog.Logger, dropped int) {
+	if dropped > 0 {
+		log.Warn("slow dashboard streams dropped", "count", dropped)
+	}
+}
+
+// deliver reads the notified commits and publishes them; it returns how many
+// commits were read and how many streams were dropped.
+func (f EventFeed) deliver(ctx context.Context, payload string) (delivered, dropped int, err error) {
 	tenants := f.Feed.Tenants()
 	if len(tenants) == 0 {
-		return nil
+		return 0, 0, nil
 	}
 	ids, err := parseIDs(payload)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	commits, err := f.Reports.CommitsByID(ctx, ids, tenants)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
-	f.Feed.Publish(commits)
-	return nil
+	return len(commits), f.Feed.Publish(commits), nil
 }
 
 func parseIDs(payload string) ([]uuid.UUID, error) {

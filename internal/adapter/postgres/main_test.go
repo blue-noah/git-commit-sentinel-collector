@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"strings"
@@ -100,3 +101,8 @@ func requireDB(t *testing.T) {
 func testDSN() string { return os.Getenv("COLLECTOR_TEST_DSN") }
 
 func containsSecret(s string) bool { return strings.Contains(s, "secret") }
+
+// testLogger writes every level to the test output.
+func testLogger(t *testing.T) *slog.Logger {
+	return slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelDebug}))
+}

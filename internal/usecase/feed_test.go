@@ -73,12 +73,16 @@ func TestFeed(t *testing.T) {
 		slow := subscribe(t, &f, tenantA, "")
 		fast := subscribe(t, &f, tenantB, "")
 		for range subscriberBuffer {
-			f.Publish([]Commit{commitOf(tenantA, "x")})
+			if dropped := f.Publish([]Commit{commitOf(tenantA, "x")}); dropped != 0 {
+				t.Fatalf("dropped %d before the buffer was full", dropped)
+			}
 		}
 		if f.Len() != 2 {
 			t.Fatalf("dropped before the buffer was full: %d subscribers", f.Len())
 		}
-		f.Publish([]Commit{commitOf(tenantA, "x")})
+		if dropped := f.Publish([]Commit{commitOf(tenantA, "x")}); dropped != 1 {
+			t.Errorf("Publish reported %d dropped, want 1", dropped)
+		}
 		msgs, open := received(slow)
 		if open || len(msgs) != subscriberBuffer {
 			t.Errorf("slow subscriber: %d messages, open %v", len(msgs), open)

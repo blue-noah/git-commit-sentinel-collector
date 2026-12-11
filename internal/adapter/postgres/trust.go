@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"sync/atomic"
 	"time"
 	"uuid"
@@ -121,32 +122,58 @@ func closeRows(rows *sql.Rows) error {
 }
 
 // Run reloads on every notification and every PollEvery until ctx ends.
-// Reload failures are passed to onError; the previous snapshot stays in use.
-func (c *TrustCache) Run(ctx context.Context, dsn string, onError func(error)) {
-	listener := pq.NewListener(dsn, time.Second, time.Minute, func(_ pq.ListenerEventType, err error) {
-		if err != nil {
-			onError(fmt.Errorf("token notifications: %w", err))
-		}
-	})
+// Reload failures are logged; the previous snapshot stays in use.
+func (c *TrustCache) Run(ctx context.Context, dsn string, log *slog.Logger) {
+	log = log.With("listener", tokenChannel)
+	listener := pq.NewListener(dsn, time.Second, time.Minute, listenerEvents(log))
 	defer listener.Close()
 	// Listen blocks until the listener connects: with the database down it
 	// would stop polling and hold up shutdown. Close (deferred) unblocks it.
 	go func() {
 		if err := listener.Listen(tokenChannel); err != nil && ctx.Err() == nil {
-			onError(fmt.Errorf("listening for token changes: %w", err))
+			log.Error("listening for token changes failed", "cause", err.Error())
 		}
 	}()
 	ticker := time.NewTicker(c.PollEvery)
 	defer ticker.Stop()
 	for {
+		trigger := "poll"
 		select {
 		case <-ctx.Done():
 			return
 		case <-listener.Notify:
+			trigger = "notification"
 		case <-ticker.C:
 		}
 		if err := c.Reload(ctx); err != nil {
-			onError(err)
+			log.Error("token registry refresh failed", "trigger", trigger, "cause", err.Error())
+			continue
+		}
+		s := c.snapshot.Load()
+		log.Debug("token registry reloaded", "trigger", trigger, "keys", len(s.keys), "tokens", len(s.tokens))
+	}
+}
+
+// listenerEvents logs the connection changes of a notification listener:
+// a lost connection is a warning, the retries while it stays down are debug.
+func listenerEvents(log *slog.Logger) pq.EventCallbackType {
+	return func(ev pq.ListenerEventType, err error) {
+		switch ev {
+		case pq.ListenerEventConnected:
+			log.Debug("notification listener connected")
+		case pq.ListenerEventDisconnected:
+			log.Warn("notification listener disconnected", "cause", errText(err))
+		case pq.ListenerEventReconnected:
+			log.Info("notification listener reconnected")
+		case pq.ListenerEventConnectionAttemptFailed:
+			log.Debug("notification listener connection attempt failed", "cause", errText(err))
 		}
 	}
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }

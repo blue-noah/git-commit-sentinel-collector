@@ -142,6 +142,28 @@ func TestBreaker(t *testing.T) {
 	})
 }
 
+func TestBreakerOnChange(t *testing.T) {
+	t.Run("given an outage and a recovery when calling then every state change is reported once", func(t *testing.T) {
+		b, clock := newTestBreaker()
+		var got []string
+		b.OnChange = func(from, to BreakerState) { got = append(got, string(from)+"→"+string(to)) }
+
+		failTimes(b, 5)
+		_ = b.Allow() // still open: no change
+		clock.t = clock.t.Add(b.OpenFor)
+		_ = b.Allow()
+		b.Record(errConn)
+		clock.t = clock.t.Add(b.OpenFor)
+		_ = b.Allow()
+		b.Record(nil)
+
+		want := []string{"closed→open", "open→half-open", "half-open→open", "open→half-open", "half-open→closed"}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("changes = %v, want %v", got, want)
+		}
+	})
+}
+
 func TestIsConnectionError(t *testing.T) {
 	cases := []struct {
 		name string
