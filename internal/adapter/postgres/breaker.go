@@ -29,6 +29,8 @@ type Breaker struct {
 	Threshold int
 	OpenFor   time.Duration
 	Now       func() time.Time
+	// OnChange, when set, is called after every state change, outside the lock.
+	OnChange func(from, to BreakerState)
 
 	mu       sync.Mutex
 	failures int
@@ -42,10 +44,25 @@ func NewBreaker() *Breaker {
 	return &Breaker{Threshold: 5, OpenFor: 5 * time.Second, Now: time.Now, state: BreakerClosed}
 }
 
-// Allow reports whether a call may reach the database.
-func (b *Breaker) Allow() error {
+// change runs f under the lock, then reports the state change, if any.
+func (b *Breaker) change(f func()) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	from := b.state
+	f()
+	to := b.state
+	b.mu.Unlock()
+	if from != to && b.OnChange != nil {
+		b.OnChange(from, to)
+	}
+}
+
+// Allow reports whether a call may reach the database.
+func (b *Breaker) Allow() (err error) {
+	b.change(func() { err = b.allow() })
+	return err
+}
+
+func (b *Breaker) allow() error {
 	switch b.state {
 	case BreakerOpen:
 		if b.Now().Sub(b.openedAt) < b.OpenFor {
@@ -68,8 +85,10 @@ func (b *Breaker) Allow() error {
 // Skip releases an allowed call without an outcome: the caller gave up,
 // so the call says nothing about the database.
 func (b *Breaker) Skip() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.change(b.skip)
+}
+
+func (b *Breaker) skip() {
 	if b.probing {
 		b.probing = false
 		if b.state == BreakerHalfOpen {
@@ -81,8 +100,10 @@ func (b *Breaker) Skip() {
 
 // Record updates the breaker with the outcome of an allowed call.
 func (b *Breaker) Record(err error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.change(func() { b.record(err) })
+}
+
+func (b *Breaker) record(err error) {
 	b.probing = false
 	if !isConnectionError(err) {
 		b.failures = 0

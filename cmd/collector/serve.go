@@ -72,6 +72,7 @@ func serve(ctx context.Context, logOut io.Writer) error {
 	}
 
 	breaker := postgres.NewBreaker()
+	breaker.OnChange = breakerLog(log.With("pool", "ingest"))
 	store := postgres.Store{DB: db, Breaker: breaker}
 	ingest := usecase.IngestEvents{
 		Tenants: store, Store: store, Pseudonymizer: pseudonymizer,
@@ -85,7 +86,9 @@ func serve(ctx context.Context, logOut io.Writer) error {
 	api := httpapi.NewAPI(ingest, verifier, log, metrics, cfg.RateLimit, cfg.RateBurst, cfg.DBMaxConns+inFlightHeadroom)
 	// The dashboard reads with its own pool and role (ADR 0021).
 	reports := postgres.Reports{DB: reportsDB}
-	reportTenants := postgres.Store{DB: reportsDB, Breaker: postgres.NewBreaker()}
+	reportsBreaker := postgres.NewBreaker()
+	reportsBreaker.OnChange = breakerLog(log.With("pool", "reports"))
+	reportTenants := postgres.Store{DB: reportsDB, Breaker: reportsBreaker}
 	feed := &usecase.Feed{}
 	api.Dashboard = &httpapi.Dashboard{
 		Summary: usecase.ReadSummary{Tenants: reportTenants, Store: reports, Clock: system.Clock{}},
@@ -114,14 +117,8 @@ func serve(ctx context.Context, logOut io.Writer) error {
 	retention := usecase.ApplyRetention{Store: postgres.Retention{DB: db}, Clock: system.Clock{}}
 	retentionStats := newRetentionMetrics()
 	background.Go(func() { runRetention(runCtx, retention, log, retentionStats) })
-	background.Go(func() {
-		trust.Run(runCtx, cfg.DBDSN, func(err error) { log.Error("token registry refresh failed", "cause", err.Error()) })
-	})
-	background.Go(func() {
-		postgres.EventFeed{Reports: reports, Feed: feed}.Run(runCtx, cfg.ReportsDSN, func(err error) {
-			log.Warn("dashboard live updates interrupted", "cause", err.Error())
-		})
-	})
+	background.Go(func() { trust.Run(runCtx, cfg.DBDSN, log) })
+	background.Go(func() { postgres.EventFeed{Reports: reports, Feed: feed}.Run(runCtx, cfg.ReportsDSN, log) })
 
 	public := newServer(cfg.ListenAddr, api.Handler(), log)
 	// Open streams never end on their own: close them when shutdown starts.
@@ -154,6 +151,21 @@ func serve(ctx context.Context, logOut io.Writer) error {
 		serveErr = nil
 	}
 	return errors.Join(serveErr, shutdownErr)
+}
+
+// breakerLog reports the circuit of a pool: opening is a warning (the
+// database is unreachable), closing again is info, probes are debug.
+func breakerLog(log *slog.Logger) func(from, to postgres.BreakerState) {
+	return func(from, to postgres.BreakerState) {
+		switch {
+		case from == postgres.BreakerClosed && to == postgres.BreakerOpen:
+			log.Warn("database unreachable: circuit opened, calls fail fast")
+		case to == postgres.BreakerClosed:
+			log.Info("database reachable again: circuit closed")
+		default:
+			log.Debug("circuit breaker", "from", string(from), "to", string(to))
+		}
+	}
 }
 
 func bootstrapKeys(ctx context.Context, log *slog.Logger, b usecase.BootstrapKeys) (string, error) {

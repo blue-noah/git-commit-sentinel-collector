@@ -154,7 +154,7 @@ func TestEventFeed(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() {
-			EventFeed{Reports: Reports{DB: reportsDB}, Feed: feed}.Run(ctx, reportsDSN, func(err error) { t.Log(err) })
+			EventFeed{Reports: Reports{DB: reportsDB}, Feed: feed}.Run(ctx, reportsDSN, testLogger(t))
 			close(done)
 		}()
 		defer func() { cancel(); <-done }()
@@ -199,7 +199,7 @@ func TestEventFeed(t *testing.T) {
 		}
 	})
 	t.Run("given no subscriber when events are stored then nothing is read", func(t *testing.T) {
-		if err := (EventFeed{Feed: &usecase.Feed{}}).deliver(context.Background(), "not-a-uuid"); err != nil {
+		if _, _, err := (EventFeed{Feed: &usecase.Feed{}}).deliver(context.Background(), "not-a-uuid"); err != nil {
 			t.Errorf("deliver() = %v", err)
 		}
 	})
@@ -208,7 +208,7 @@ func TestEventFeed(t *testing.T) {
 		if _, err := feed.Subscribe(testTenantID, ""); err != nil {
 			t.Fatal(err)
 		}
-		if err := (EventFeed{Feed: feed}).deliver(context.Background(), "not-a-uuid"); err == nil {
+		if _, _, err := (EventFeed{Feed: feed}).deliver(context.Background(), "not-a-uuid"); err == nil {
 			t.Error("no error")
 		}
 	})

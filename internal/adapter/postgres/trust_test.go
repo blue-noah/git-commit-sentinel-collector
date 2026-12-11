@@ -3,6 +3,7 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 	"uuid"
@@ -69,7 +70,7 @@ func TestTrustCache(t *testing.T) {
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() {
-			c.Run(runCtx, testDSN(), func(err error) { t.Log(err) })
+			c.Run(runCtx, testDSN(), testLogger(t))
 			close(done)
 		}()
 		defer func() { cancel(); <-done }()
@@ -91,7 +92,7 @@ func TestTrustCache(t *testing.T) {
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() {
-			c.Run(runCtx, "postgres://u:p@127.0.0.1:1/db?sslmode=disable&connect_timeout=1", func(error) {})
+			c.Run(runCtx, "postgres://u:p@127.0.0.1:1/db?sslmode=disable&connect_timeout=1", slog.New(slog.DiscardHandler))
 			close(done)
 		}()
 		deadline := time.Now().Add(5 * time.Second)

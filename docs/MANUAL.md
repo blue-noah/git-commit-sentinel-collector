@@ -359,6 +359,21 @@ One line per request with `trace_id`, tenant, source, status, duration and
 counts; `warn` for 4xx and rejected events, `error` for 5xx. Find a client's
 request: `journalctl --user -u collector | grep <trace_id>`.
 
+State changes have their own lines:
+
+| Message | Level | Meaning |
+|---|---|---|
+| `database unreachable: circuit opened, calls fail fast` | `warn` | The breaker of a pool (`pool`: `ingest`, `reports`) opened. |
+| `database reachable again: circuit closed` | `info` | A probe passed. |
+| `notification listener disconnected` / `reconnected` | `warn` / `info` | The `LISTEN` connection (`listener`: `collector_tokens`, `collector_events`) dropped and came back. |
+| `token registry refresh failed` | `error` | The previous tokens stay in use; `/readyz` fails if it lasts. |
+| `dashboard live update failed` | `warn` | Commits could not be read; open streams are told to resync. |
+| `slow dashboard streams dropped` | `warn` | A browser fell behind; it reconnects by itself. |
+
+With `COLLECTOR_LOG_LEVEL=debug` the collector also logs the breaker
+probes, the listener connection attempts, every token registry reload
+(trigger, keys, tokens) and every live update (commits, streams).
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -375,7 +390,7 @@ request: `journalctl --user -u collector | grep <trace_id>`.
 | Many `503` with the database healthy | More concurrent requests than the pool allows: raise `COLLECTOR_DB_MAX_CONNS` (and the role's connection limit) or add an instance. |
 | Apache answers `413` | Its `LimitRequestBody` is below the collector's 2 MiB: use the value in `deploy/apache.conf`. |
 | Dashboard: the sign-in succeeds but the page asks again | The browser refused the `Secure` cookie: open the page over HTTPS, or on `localhost` (not `127.0.0.1`) for the demo. |
-| Dashboard: no live updates | Apache buffers the stream (add `flushpackets=on`, see `deploy/apache.conf`), or the instance lost its `LISTEN` connection (warning "dashboard live updates interrupted" in the log; it reconnects by itself). |
+| Dashboard: no live updates | Apache buffers the stream (add `flushpackets=on`, see `deploy/apache.conf`), or the instance lost its `LISTEN` connection (warning "notification listener disconnected" in the log; it reconnects by itself). |
 | Apache answers `502`/`504` | The collector is down or slow: `systemctl --user status collector`, `/readyz`. |
 
 ## Tests

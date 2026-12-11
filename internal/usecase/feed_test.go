@@ -73,12 +73,16 @@ func TestFeed(t *testing.T) {
 		slow := subscribe(t, &f, tenantA, "")
 		fast := subscribe(t, &f, tenantB, "")
 		for range subscriberBuffer {
-			f.Publish([]Commit{commitOf(tenantA, "x")})
+			if dropped := f.Publish([]Commit{commitOf(tenantA, "x")}); dropped != 0 {
+				t.Fatalf("dropped %d before the buffer was full", dropped)
+			}
 		}
 		if f.Len() != 2 {
 			t.Fatalf("dropped before the buffer was full: %d subscribers", f.Len())
 		}
-		f.Publish([]Commit{commitOf(tenantA, "x")})
+		if dropped := f.Publish([]Commit{commitOf(tenantA, "x")}); dropped != 1 {
+			t.Errorf("Publish reported %d dropped, want 1", dropped)
+		}
 		msgs, open := received(slow)
 		if open || len(msgs) != subscriberBuffer {
 			t.Errorf("slow subscriber: %d messages, open %v", len(msgs), open)
@@ -88,6 +92,16 @@ func TestFeed(t *testing.T) {
 		}
 		if _, open := received(fast); !open {
 			t.Error("the other subscriber was dropped")
+		}
+	})
+	t.Run("given a subscriber with a full buffer when resyncing then it is dropped and counted", func(t *testing.T) {
+		var f Feed
+		subscribe(t, &f, tenantA, "")
+		for range subscriberBuffer {
+			f.Publish([]Commit{commitOf(tenantA, "x")})
+		}
+		if dropped := f.Resync(); dropped != 1 || f.Len() != 0 {
+			t.Errorf("Resync dropped %d, %d subscribers left", dropped, f.Len())
 		}
 	})
 	t.Run("given two subscribers of one tenant when listing tenants then it appears once", func(t *testing.T) {

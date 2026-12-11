@@ -94,34 +94,42 @@ func (f *Feed) Len() int {
 	return len(f.subs)
 }
 
-// Publish delivers commits to the matching subscribers. A subscriber whose
-// buffer is full is dropped: it reconnects and reads the summary again.
-func (f *Feed) Publish(commits []Commit) {
+// Publish delivers commits to the matching subscribers and returns how many
+// were dropped. A subscriber whose buffer is full is dropped: it reconnects
+// and reads the summary again.
+func (f *Feed) Publish(commits []Commit) (dropped int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range commits {
 		for s := range f.subs {
-			if s.tenant == c.TenantID && (s.source == "" || s.source == c.Source) {
-				f.send(s, FeedMessage{Commit: c})
+			if s.tenant == c.TenantID && (s.source == "" || s.source == c.Source) && !f.send(s, FeedMessage{Commit: c}) {
+				dropped++
 			}
 		}
 	}
+	return dropped
 }
 
-// Resync tells every subscriber that commits may have been missed.
-func (f *Feed) Resync() {
+// Resync tells every subscriber that commits may have been missed and
+// returns how many were dropped because their buffer was full.
+func (f *Feed) Resync() (dropped int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for s := range f.subs {
-		f.send(s, FeedMessage{Resync: true})
+		if !f.send(s, FeedMessage{Resync: true}) {
+			dropped++
+		}
 	}
+	return dropped
 }
 
-func (f *Feed) send(s *Subscription, m FeedMessage) {
+func (f *Feed) send(s *Subscription, m FeedMessage) bool {
 	select {
 	case s.c <- m:
+		return true
 	default:
 		f.drop(s)
+		return false
 	}
 }
 
