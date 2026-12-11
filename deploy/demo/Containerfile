@@ -1,6 +1,6 @@
 # Demo image: the collector binaries on Alpine, with an entrypoint that migrates,
 # prepares the keys and serves. Production runs the release binaries under systemd (ADR 0014).
-FROM docker.io/library/golang:1.27.4-alpine AS build
+FROM docker.io/library/golang:1.27.5-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

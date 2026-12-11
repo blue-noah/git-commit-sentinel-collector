@@ -1,6 +1,6 @@
 module github.com/blue-noah/git-commit-sentinel-collector
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/amacneil/dbmate/v2 v2.38.2
