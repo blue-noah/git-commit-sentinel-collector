@@ -41,7 +41,8 @@ PostgreSQL and the collector in one Podman pod, described with Kubernetes
 manifests ([`deploy/demo/collector-demo.yaml`](../deploy/demo/collector-demo.yaml)):
 
 ```sh
-scripts/demo.zsh up       # build the image, start the pod, create tenant "demo"
+scripts/demo.zsh up       # build the image, start the pod, create tenant "demo", then hook-token
+scripts/demo.zsh hook-token   # export a working hook token in ~/.zshenv.secrets
 scripts/demo.zsh show     # up, send 400 plausible events (show N for more), open the dashboard
 scripts/demo.zsh token    # issue an ingest token for tenant "demo"
 scripts/demo.zsh reports-token   # issue a dashboard token for tenant "demo"
@@ -61,13 +62,21 @@ rule; [`scripts/demo-seed.py`](../scripts/demo-seed.py)), copies a dashboard
 token to the clipboard and opens the page: paste the token in the sign-in
 form. Each run adds more events.
 
-Point git-commit-sentinel at it:
+`up` and `hook-token` keep `export GIT_COMMIT_SENTINEL_TELEMETRY_TOKEN=…` in
+`~/.zshenv.secrets` (another file with `DEMO_SECRETS_FILE`). They are
+idempotent: a token the collector still accepts is kept; otherwise, for
+example after `reset`, a new one replaces that line. The other lines stay
+as they are, a symlinked file is updated in place, and the file is left with
+mode `600`. Point git-commit-sentinel at the demo:
 
 ```sh
-GIT_COMMIT_SENTINEL_TELEMETRY_TOKEN=$(scripts/demo.zsh token) \
-  git-commit-sentinel setup -telemetry-sink http \
+source ~/.zshenv.secrets
+git-commit-sentinel setup -telemetry-sink http \
   -telemetry-endpoint http://127.0.0.1:18473/v1/tenants/demo/events
 ```
+
+`setup` copies the token into the git config; run it again after the token
+is replaced.
 
 The pod restarts its containers on failure; after a reboot of the host or
 of the Podman machine run `up` again. Database passwords are random,
