@@ -94,6 +94,16 @@ func TestFeed(t *testing.T) {
 			t.Error("the other subscriber was dropped")
 		}
 	})
+	t.Run("given a subscriber with a full buffer when resyncing then it is dropped and counted", func(t *testing.T) {
+		var f Feed
+		subscribe(t, &f, tenantA, "")
+		for range subscriberBuffer {
+			f.Publish([]Commit{commitOf(tenantA, "x")})
+		}
+		if dropped := f.Resync(); dropped != 1 || f.Len() != 0 {
+			t.Errorf("Resync dropped %d, %d subscribers left", dropped, f.Len())
+		}
+	})
 	t.Run("given two subscribers of one tenant when listing tenants then it appears once", func(t *testing.T) {
 		var f Feed
 		subscribe(t, &f, tenantA, "")
