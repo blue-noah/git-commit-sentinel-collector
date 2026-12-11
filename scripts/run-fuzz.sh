@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs every Fuzz target for FUZZTIME (default 30s), one at a time (ADR 0015).
+# DEBUG=1 traces every command.
 set -euo pipefail
+[[ "${DEBUG:-0}" == 0 ]] || set -x
 
 fuzztime="${FUZZTIME:-30s}"
 found=0
