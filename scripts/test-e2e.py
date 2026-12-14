@@ -44,6 +44,7 @@ LoadModule unixd_module modules/mod_unixd.so
 LoadModule authz_core_module modules/mod_authz_core.so
 LoadModule proxy_module modules/mod_proxy.so
 LoadModule proxy_http_module modules/mod_proxy_http.so
+LoadModule rewrite_module modules/mod_rewrite.so
 User daemon
 Group daemon
 ServerName localhost
@@ -113,6 +114,16 @@ def post(token: str, body: bytes, tenant: str = "div-a", base: str = f"http://{L
             return resp.status, json.load(resp), dict(resp.headers)
     except urllib.error.HTTPError as err:
         return err.code, json.load(err), dict(err.headers)
+
+
+def send(url: str, body: bytes, token: str = "") -> tuple[int, dict]:
+    """POSTs body and returns the status and headers, whoever answers."""
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=body, method="POST", headers=headers), timeout=10) as resp:
+            return resp.status, dict(resp.headers)
+    except urllib.error.HTTPError as err:
+        return err.code, dict(err.headers)
 
 
 def expect(name: str, condition: bool, detail: object = "") -> None:
@@ -189,7 +200,18 @@ def proxy_checks(kind: str, work: Path, token: str, cookie: str, reader: str) ->
         status, body, _ = post(token, json.dumps([event(uuid7())]).encode(), base=base)
         expect(f"{kind}: a batch reaches the collector without the prefix", status == 202 and body["accepted"] == 1, body)
         status, body, _ = post(token, b"[" + b" " * (3 << 20) + b"]", base=base)
-        expect(f"{kind}: an oversized body reaches the collector and is rejected", status == 202 and body["rejected"] == 1, (status, body))
+        expect(f"{kind}: a 3 MiB body reaches the collector and is rejected", status == 202 and body["rejected"] == 1, (status, body))
+        # Above 4 MiB the web server answers 413 itself, without X-Request-Id (ADR 0026).
+        for size in ((4 << 20) + 1, 5 << 20):
+            status, headers = send(f"{base}/v1/tenants/div-a/events", b" " * size, token)
+            expect(f"{kind}: {size} bytes on the ingest URL get the proxy's 413", status == 413 and "X-Request-Id" not in headers, (status, headers))
+        if kind == "apache":
+            # Apache's limit is a rule scoped to the ingest URL: other routes of the
+            # same vhost keep their own limits (nginx's are per location anyway).
+            origin = base.removesuffix(PREFIX)
+            for path in (f"{PREFIX}/v1/tenants/div-a/dashboard/login", "/other-app/upload"):
+                status, headers = send(origin + path, b" " * (5 << 20))
+                expect(f"{kind}: 5 MiB on {path} do not get the ingest limit", status != 413 or "X-Request-Id" in headers, (status, headers))
         stream = open_stream(f"{base}/v1/tenants/div-a/dashboard", cookie)
         sent = time.time()
         post(token, json.dumps([event(uuid7(), repo={"kind": "local"})]).encode())
