@@ -151,8 +151,12 @@ virtual host** (`<VirtualHost *:443>`, or the nginx `server` block with
 `listen 443 ssl`), never at server level: there it would also publish the
 service over plain HTTP. The `.inc` suffix keeps the file out of the
 `conf.d/*.conf` that RHEL loads by itself. Apache needs `mod_proxy` and
-`mod_proxy_http`. The files point at `127.0.0.1:18473`: change it if
-`COLLECTOR_LISTEN_ADDR` differs.
+`mod_proxy_http`; `mod_rewrite` is optional and enforces the 4 MiB body
+limit on the ingest URL (without it, Apache sends any body on to the
+collector). With either server, the limit applies only to bodies that
+declare a `Content-Length`: chunked uploads without one reach the
+collector, which reads 2 MiB and discards at most 8 MiB more. The files
+point at `127.0.0.1:18473`: change it if `COLLECTOR_LISTEN_ADDR` differs.
 
 Choose one of the two ways:
 
@@ -456,7 +460,7 @@ probes, the listener connection attempts, every token registry reload
 | `202` but `rejected` > 0 | Look up the request by `trace_id` in the log: it counts rejections by reason (`rejected_<reason>`). `ts_out_of_window` usually means a wrong clock on the client. `source_mismatch`: the token was issued with another `--source`. |
 | Many `429` | One token sends more than `COLLECTOR_RATE_LIMIT`: raise it, or give each sending system its own token. |
 | Many `503` with the database healthy | More concurrent requests than the pool allows: raise `COLLECTOR_DB_MAX_CONNS` (and the role's connection limit) or add an instance. |
-| Apache or nginx answers `413` | Its `LimitRequestBody` or `client_max_body_size` is below the collector's 2 MiB: include the file of [Reverse proxy](#reverse-proxy) unchanged. |
+| Apache or nginx answers `413` | Expected above 4 MiB on the ingest URL: the batch is too large for the proxy (with Apache, section 3 of its file). From 2 MiB to 4 MiB the collector answers `202` with the batch in `rejected`. A `413` below 4 MiB means the file was changed: include it unchanged, see [Reverse proxy](#reverse-proxy). |
 | Dashboard: the sign-in succeeds but the page asks again | The browser refused the `Secure` cookie: open the page over HTTPS, or on `localhost` (not `127.0.0.1`) for the demo. |
 | Dashboard: no live updates | The proxy buffers the stream (the files of [Reverse proxy](#reverse-proxy) prevent it), or the instance lost its `LISTEN` connection (warning "notification listener disconnected" in the log; it reconnects by itself). |
 | Apache or nginx answers `502`/`504` | The collector is down or slow: `systemctl --user status collector`, `/readyz`. |

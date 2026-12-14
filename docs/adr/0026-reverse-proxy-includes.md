@@ -21,3 +21,4 @@ The collector is published by a web server that someone else maintains (ADR 0014
 - A proxy change is a reviewed change in this repository and reaches the web servers with a release.
 - Whoever writes the included file controls the web server: the directory is never the service user's.
 - The files point at `127.0.0.1:18473`; a different `COLLECTOR_LISTEN_ADDR` means editing the copy.
+- The 4 MiB body limit of the ingest URL: nginx uses `client_max_body_size`; Apache uses an `<If>` on `Content-Length` with `mod_rewrite`, because `LimitRequestBody` does not apply to proxied requests. Without `mod_rewrite` Apache has no limit, and chunked bodies without `Content-Length` are not covered: the collector bounds what it reads.
