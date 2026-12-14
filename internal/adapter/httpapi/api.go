@@ -23,6 +23,11 @@ import (
 const (
 	MaxBodyBytes   = 2 << 20
 	RequestTimeout = 8 * time.Second
+	// maxDrainBytes is how much of an oversized body is read and thrown away
+	// before answering: closing with unread bytes resets the connection, and
+	// a client or proxy still sending gets an error instead of the 202
+	// (ADR 0006). Past it the connection is closed anyway.
+	maxDrainBytes = 4 * MaxBodyBytes
 )
 
 // Ingester runs the ingest use case.
@@ -156,7 +161,8 @@ func (a *API) ingest(w http.ResponseWriter, r *http.Request) {
 	}
 	size := len(body)
 	if tooLarge != nil {
-		size = int(max(r.ContentLength, tooLarge.Limit+1))
+		drained, _ := io.Copy(io.Discard, io.LimitReader(r.Body, maxDrainBytes))
+		size = int(max(r.ContentLength, tooLarge.Limit+1+drained))
 	}
 	select {
 	case a.slots <- struct{}{}:
