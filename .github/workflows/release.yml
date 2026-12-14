@@ -25,7 +25,7 @@ jobs:
 
       # The deployment machine is linux/amd64 (ADR 0014). go build stamps the
       # checked-out tag as the module version, read by --version (ADR 0018).
-      - name: Build static binaries
+      - name: Build static binaries, add the proxy files (ADR 0026)
         env:
           CGO_ENABLED: "0"
           GOOS: linux
@@ -35,6 +35,7 @@ jobs:
           go build -trimpath -o dist/ ./cmd/collector ./cmd/collector-admin
           cd dist
           for f in collector collector-admin; do mv "$f" "${f}-linux-amd64"; done
+          cp ../deploy/proxy/*.inc .
           sha256sum * > SHA256SUMS
 
       - name: Publish release

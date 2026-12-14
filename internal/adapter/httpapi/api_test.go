@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -134,6 +137,37 @@ func TestIngestEndpoint(t *testing.T) {
 		rec := post(t, api.Handler(), eventsPath, "good", strings.Repeat("x", MaxBodyBytes+10))
 		if rec.Code != http.StatusAccepted || !ingest.got[0].BodyTooLarge || ingest.got[0].BodySize != MaxBodyBytes+10 {
 			t.Errorf("status = %d, request too large = %v, size = %d", rec.Code, ingest.got[0].BodyTooLarge, ingest.got[0].BodySize)
+		}
+	})
+
+	t.Run("given a body well over 2 MiB on a real connection when posting then the client gets the 202, not a reset", func(t *testing.T) {
+		ingest := &fakeIngest{result: usecase.IngestResult{Rejected: 1}}
+		api, _ := newTestAPI(ingest, 100, 4)
+		srv := httptest.NewServer(api.Handler())
+		defer srv.Close()
+		body := bytes.Repeat([]byte("x"), 3*MaxBodyBytes/2)
+		head := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: collector\r\nAuthorization: Bearer good\r\nContent-Length: %d\r\n\r\n", eventsPath, len(body))
+		for i := range 10 { // the reset is a race: try it often
+			// A plain client, like a proxy: it sends the whole body, then reads.
+			conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+			if _, err := conn.Write(append([]byte(head), body...)); err != nil {
+				conn.Close()
+				t.Fatalf("attempt %d: sending the body: %v", i, err)
+			}
+			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			if err != nil {
+				conn.Close()
+				t.Fatalf("attempt %d: reading the response: %v", i, err)
+			}
+			resp.Body.Close()
+			conn.Close()
+			if resp.StatusCode != http.StatusAccepted {
+				t.Fatalf("attempt %d: status = %d", i, resp.StatusCode)
+			}
 		}
 	})
 

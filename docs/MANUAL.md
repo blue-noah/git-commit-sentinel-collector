@@ -118,14 +118,78 @@ checked against `SHA256SUMS`.
    means reissuing every token.
 5. Start: `systemctl --user enable --now collector`, then
    `curl -s 127.0.0.1:18474/readyz`.
-6. Add the Apache snippet in [`deploy/apache.conf`](../deploy/apache.conf).
+6. Publish it through Apache or nginx: see [Reverse proxy](#reverse-proxy).
    Clients then reach
    `https://<host>/git-commit-sentinel-collector/v1/tenants/<tenant>/events`.
-   Keep the `Authorization` header out of Apache's `LogFormat`.
 
 More instances: run the same binaries with the same `collector.env` and a
 copy of the keys directory; only the first instance generates keys. Use
 PgBouncer in transaction mode for the ingest connections.
+
+## Reverse proxy
+
+Apache httpd 2.4 or nginx terminates TLS and forwards to the collector,
+without the `/git-commit-sentinel-collector` prefix (ADR 0014, ADR 0026).
+Each file has two sections:
+
+1. **Ingest service**, the URL to give to the senders:
+   `https://<host>/git-commit-sentinel-collector/v1/tenants/<tenant>/events`.
+2. **Dashboard**, with its live stream, for the readers:
+   `https://<host>/git-commit-sentinel-collector/v1/tenants/<tenant>/dashboard/`.
+   Remove the section to publish the ingest service only.
+
+Nothing else under the prefix reaches the collector. Each comes with a file to include, also attached to
+every release:
+
+| Server | File |
+|---|---|
+| Apache | [`git-commit-sentinel-collector-apache.inc`](../deploy/proxy/git-commit-sentinel-collector-apache.inc) |
+| nginx | [`git-commit-sentinel-collector-nginx.inc`](../deploy/proxy/git-commit-sentinel-collector-nginx.inc) |
+
+Whoever maintains the web server includes the file **inside the HTTPS
+virtual host** (`<VirtualHost *:443>`, or the nginx `server` block with
+`listen 443 ssl`), never at server level: there it would also publish the
+service over plain HTTP. The `.inc` suffix keeps the file out of the
+`conf.d/*.conf` that RHEL loads by itself. Apache needs `mod_proxy` and
+`mod_proxy_http`. The files point at `127.0.0.1:18473`: change it if
+`COLLECTOR_LISTEN_ADDR` differs.
+
+Choose one of the two ways:
+
+- **Copy the file** into the server's configuration, then include it:
+
+  ```sh
+  cp git-commit-sentinel-collector-apache.inc /etc/httpd/conf.d/
+  # in the HTTPS <VirtualHost>:  Include conf.d/git-commit-sentinel-collector-apache.inc
+
+  cp git-commit-sentinel-collector-nginx.inc /etc/nginx/conf.d/
+  # in the HTTPS server block:   include conf.d/git-commit-sentinel-collector-nginx.inc;
+  ```
+
+  The copy is the web server maintainer's: each upgrade says whether it
+  changed (see [Upgrade](#upgrade)).
+
+- **Include it from its own directory**, kept apart from the server's
+  configuration:
+
+  ```sh
+  install -d -o root -g root -m 0755 /opt/git-commit-sentinel-collector/proxy
+  install -o root -g root -m 0644 git-commit-sentinel-collector-*.inc /opt/git-commit-sentinel-collector/proxy/
+  # Apache:  Include /opt/git-commit-sentinel-collector/proxy/git-commit-sentinel-collector-apache.inc
+  # nginx:   include /opt/git-commit-sentinel-collector/proxy/git-commit-sentinel-collector-nginx.inc;
+  ```
+
+  An upgrade replaces the files in the directory. The directory and its
+  files belong to root: whoever can write a file the web server includes
+  controls the web server, so never include it from the service user's
+  home. With SELinux enforcing, if the web server cannot read the file
+  (`ausearch -m avc -ts recent`), label the directory:
+  `semanage fcontext -a -t httpd_config_t '/opt/git-commit-sentinel-collector/proxy(/.*)?'`
+  then `restorecon -R /opt/git-commit-sentinel-collector/proxy`.
+
+Either way, check and reload: `apachectl configtest && systemctl reload httpd`,
+or `nginx -t && systemctl reload nginx`. Keep the `Authorization` header out
+of the access log format (the default formats of both leave it out).
 
 ## Upgrade
 
@@ -134,6 +198,8 @@ PgBouncer in transaction mode for the ingest connections.
 3. `systemctl --user restart collector`. Shutdown is graceful: requests in
    flight get up to 20 s.
 4. Check `127.0.0.1:18474/readyz`, and `/livez` for the version.
+5. If the release notes say the proxy files changed, update them as in
+   [Reverse proxy](#reverse-proxy) and reload the web server.
 
 ## Configuration
 
@@ -273,8 +339,8 @@ curl -H "Authorization: Bearer $TOKEN" \
 `stream` is a Server-Sent Events stream with one `commit` event per stored
 event, and `resync` when updates may have been missed. Live updates come
 from PostgreSQL `LISTEN/NOTIFY`, so they work with several instances. The
-Apache configuration must not buffer the stream: see `flushpackets=on` in
-[`deploy/apache.conf`](../deploy/apache.conf).
+reverse proxy must not buffer the stream: the files in
+[Reverse proxy](#reverse-proxy) take care of it.
 
 ## Personal data
 
@@ -390,10 +456,10 @@ probes, the listener connection attempts, every token registry reload
 | `202` but `rejected` > 0 | Look up the request by `trace_id` in the log: it counts rejections by reason (`rejected_<reason>`). `ts_out_of_window` usually means a wrong clock on the client. `source_mismatch`: the token was issued with another `--source`. |
 | Many `429` | One token sends more than `COLLECTOR_RATE_LIMIT`: raise it, or give each sending system its own token. |
 | Many `503` with the database healthy | More concurrent requests than the pool allows: raise `COLLECTOR_DB_MAX_CONNS` (and the role's connection limit) or add an instance. |
-| Apache answers `413` | Its `LimitRequestBody` is below the collector's 2 MiB: use the value in `deploy/apache.conf`. |
+| Apache or nginx answers `413` | Its `LimitRequestBody` or `client_max_body_size` is below the collector's 2 MiB: include the file of [Reverse proxy](#reverse-proxy) unchanged. |
 | Dashboard: the sign-in succeeds but the page asks again | The browser refused the `Secure` cookie: open the page over HTTPS, or on `localhost` (not `127.0.0.1`) for the demo. |
-| Dashboard: no live updates | Apache buffers the stream (add `flushpackets=on`, see `deploy/apache.conf`), or the instance lost its `LISTEN` connection (warning "notification listener disconnected" in the log; it reconnects by itself). |
-| Apache answers `502`/`504` | The collector is down or slow: `systemctl --user status collector`, `/readyz`. |
+| Dashboard: no live updates | The proxy buffers the stream (the files of [Reverse proxy](#reverse-proxy) prevent it), or the instance lost its `LISTEN` connection (warning "notification listener disconnected" in the log; it reconnects by itself). |
+| Apache or nginx answers `502`/`504` | The collector is down or slow: `systemctl --user status collector`, `/readyz`. |
 
 ## Tests
 
@@ -401,7 +467,8 @@ probes, the listener connection attempts, every token registry reload
 - `scripts/test-postgres.sh`: also the PostgreSQL adapter, against a
   throwaway Podman container.
 - `scripts/test-e2e.py`: the real binaries end to end, against a throwaway
-  Podman container.
+  Podman container, also through Apache and nginx with the files of
+  [Reverse proxy](#reverse-proxy).
 - Load tests: [`loadtest/`](../loadtest).
 - Dashboard page ([`web/dashboard`](../web/dashboard), no build step): `go run
   ./web/devserver` serves it with in-memory data and live commits on

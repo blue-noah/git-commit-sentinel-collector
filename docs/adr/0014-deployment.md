@@ -23,15 +23,7 @@ The collector runs as a single instance on a Linux machine, under a user without
 ### Network
 
 - The collector listens on `127.0.0.1:18473`; the internal port `127.0.0.1:18474` is not exposed by Apache.
-- Apache publishes the service under `/git-commit-sentinel-collector/` and strips the prefix:
-
-  ```apache
-  ProxyPass        /git-commit-sentinel-collector/ http://127.0.0.1:18473/ timeout=15
-  ProxyPassReverse /git-commit-sentinel-collector/ http://127.0.0.1:18473/
-  <Location /git-commit-sentinel-collector/>
-    LimitRequestBody 4194304
-  </Location>
-  ```
+- Apache publishes the service under `/git-commit-sentinel-collector/` and strips the prefix (ingest and dashboard routes only, ADR 0026), with the file `deploy/proxy/git-commit-sentinel-collector-apache.inc` (nginx too: ADR 0026).
 
 - Apache's body limit is above the collector's 2 MiB, so an oversized batch reaches the collector and is recorded as rejected (ADR 0006).
 - Client endpoint: `https://<host>/git-commit-sentinel-collector/v1/tenants/{tenant}/events`.

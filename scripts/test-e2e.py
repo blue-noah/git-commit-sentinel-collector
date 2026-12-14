@@ -3,8 +3,9 @@
 
 Builds collector and collector-admin, creates the three roles of ADR 0014,
 migrates, registers a tenant, issues a token, starts the server and checks
-ingest, idempotency, rejections, authentication and graceful shutdown.
-The container and temporary files are always removed.
+ingest, idempotency, rejections, authentication and graceful shutdown, also
+through Apache and nginx with the files of deploy/proxy (ADR 0026).
+The containers and temporary files are always removed.
 """
 
 from __future__ import annotations
@@ -25,6 +26,48 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = "docker.io/library/postgres:17-alpine"
 LISTEN, INTERNAL = "127.0.0.1:28473", "127.0.0.1:28474"
+PREFIX = "/git-commit-sentinel-collector"
+
+# Minimal web servers around the shipped include files, inside the virtual host
+# as the manual asks; only the upstream address changes. Plain HTTP: TLS is the
+# web server's own business.
+PROXIES = {
+    "apache": {
+        "image": "docker.io/library/httpd:2.4-alpine",
+        "include": "git-commit-sentinel-collector-apache.inc",
+        "include_at": "/usr/local/apache2/conf/git-commit-sentinel-collector-apache.inc",
+        "main_at": "/usr/local/apache2/conf/httpd.conf",
+        "main": """ServerRoot /usr/local/apache2
+Listen 8080
+LoadModule mpm_event_module modules/mod_mpm_event.so
+LoadModule unixd_module modules/mod_unixd.so
+LoadModule authz_core_module modules/mod_authz_core.so
+LoadModule proxy_module modules/mod_proxy.so
+LoadModule proxy_http_module modules/mod_proxy_http.so
+User daemon
+Group daemon
+ServerName localhost
+ErrorLog /proc/self/fd/2
+<VirtualHost *:8080>
+    Include conf/git-commit-sentinel-collector-apache.inc
+</VirtualHost>
+""",
+    },
+    "nginx": {
+        "image": "docker.io/library/nginx:alpine",
+        "include": "git-commit-sentinel-collector-nginx.inc",
+        "include_at": "/etc/nginx/git-commit-sentinel-collector-nginx.inc",
+        "main_at": "/etc/nginx/nginx.conf",
+        "main": """events {}
+http {
+    server {
+        listen 8080;
+        include /etc/nginx/git-commit-sentinel-collector-nginx.inc;
+    }
+}
+""",
+    },
+}
 
 
 def log(msg: str) -> None:
@@ -60,9 +103,9 @@ def event(event_id: str, email: str = "Dev@Example.com", **override) -> dict:
     return ev
 
 
-def post(token: str, body: bytes, tenant: str = "div-a") -> tuple[int, dict, dict]:
+def post(token: str, body: bytes, tenant: str = "div-a", base: str = f"http://{LISTEN}") -> tuple[int, dict, dict]:
     req = urllib.request.Request(
-        f"http://{LISTEN}/v1/tenants/{tenant}/events", data=body, method="POST",
+        f"{base}/v1/tenants/{tenant}/events", data=body, method="POST",
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json",
                  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"})
     try:
@@ -96,6 +139,78 @@ def psql(container: str, query: str) -> str:
     # The collector's tables are in its own schema (ADR 0025).
     return sh("podman", "exec", "-e", "PGOPTIONS=-csearch_path=git_commit_sentinel_collector", container,
               "psql", "-U", "postgres", "-d", "collector", "-tAc", query)
+
+
+def start_proxy(kind: str, work: Path) -> tuple[str, str]:
+    """Starts the web server of kind in front of the collector: (container, base URL)."""
+    spec = PROXIES[kind]
+    name = f"collector-e2e-{kind}-{os.getpid()}"
+    # host.containers.internal reaches the host's loopback; nginx needs an
+    # address, not a name, in a proxy_pass with variables.
+    hosts = sh("podman", "run", "--rm", spec["image"], "cat", "/etc/hosts")
+    host = next(line.split()[0] for line in hosts.splitlines() if "host.containers.internal" in line.split()[1:])
+    include = (ROOT / "deploy" / "proxy" / spec["include"]).read_text()
+    expect(f"{kind}: the include file points at the default listen address", "http://127.0.0.1:18473/v1/" in include)
+    (work / f"{kind}.inc").write_text(include.replace("127.0.0.1:18473", f"{host}:{LISTEN.rsplit(':', 1)[1]}"))
+    (work / f"{kind}.conf").write_text(spec["main"])
+    sh("podman", "create", "--name", name, "-p", "127.0.0.1::8080", spec["image"])
+    sh("podman", "cp", str(work / f"{kind}.inc"), f"{name}:{spec['include_at']}")
+    sh("podman", "cp", str(work / f"{kind}.conf"), f"{name}:{spec['main_at']}")
+    sh("podman", "start", name)
+    port = sh("podman", "port", name, "8080/tcp").splitlines()[0].rsplit(":", 1)[1]
+    base = f"http://127.0.0.1:{port}{PREFIX}"
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"{base}/v1/tenants/div-a/events", timeout=1)
+        except urllib.error.HTTPError:
+            return name, base
+        except (urllib.error.URLError, ConnectionError):
+            time.sleep(0.2)
+    raise RuntimeError(f"{kind} not ready in 10s: {sh('podman', 'logs', name, check=False)}")
+
+
+def open_stream(dash: str, cookie: str):
+    stream = urllib.request.urlopen(urllib.request.Request(f"{dash}/stream", headers={"Cookie": cookie.split(";")[0]}), timeout=10)
+    if stream.headers["Content-Type"] != "text/event-stream" or stream.readline() != b"retry: 5000\n":
+        raise AssertionError(f"stream did not open: {stream.headers}")
+    return stream
+
+
+def next_commit(stream) -> dict:
+    line, deadline = b"", time.time() + 5
+    while time.time() < deadline and line != b"event: commit\n":
+        line = stream.readline()
+    return json.loads(stream.readline().removeprefix(b"data: "))
+
+
+def proxy_checks(kind: str, work: Path, token: str, cookie: str, reader: str) -> None:
+    name, base = start_proxy(kind, work)
+    try:
+        status, body, _ = post(token, json.dumps([event(uuid7())]).encode(), base=base)
+        expect(f"{kind}: a batch reaches the collector without the prefix", status == 202 and body["accepted"] == 1, body)
+        status, body, _ = post(token, b"[" + b" " * (3 << 20) + b"]", base=base)
+        expect(f"{kind}: an oversized body reaches the collector and is rejected", status == 202 and body["rejected"] == 1, (status, body))
+        stream = open_stream(f"{base}/v1/tenants/div-a/dashboard", cookie)
+        sent = time.time()
+        post(token, json.dumps([event(uuid7(), repo={"kind": "local"})]).encode())
+        commit = next_commit(stream)
+        stream.close()
+        expect(f"{kind}: the stream is not buffered", commit["repo"] == {"kind": "local"} and time.time() - sent < 3, commit)
+        dash = f"{base}/v1/tenants/div-a/dashboard"
+        with urllib.request.urlopen(dash, timeout=5) as resp:
+            expect(f"{kind}: the dashboard redirect keeps the prefix", resp.url == dash + "/" and resp.status == 200, resp.url)
+        with urllib.request.urlopen(urllib.request.Request(f"{dash}/summary?days=30", headers={"Authorization": f"Bearer {reader}"}), timeout=5) as resp:
+            expect(f"{kind}: the query string reaches the dashboard", json.load(resp)["days"] == 30)
+        # Only ingest and dashboard are published (ADR 0026): the collector stamps
+        # X-Request-Id on every answer, the web server's own 404 has none.
+        for path in ("/v2/tenants/div-a/events", "/v1/tenants/div-a/other", "/livez", "/"):
+            try:
+                urllib.request.urlopen(base + path, timeout=5)
+                expect(f"{kind}: {path} is not published", False)
+            except urllib.error.HTTPError as err:
+                expect(f"{kind}: {path} is not published", err.code == 404 and "X-Request-Id" not in err.headers, (err.code, dict(err.headers)))
+    finally:
+        subprocess.run(["podman", "rm", "-f", name], capture_output=True)
 
 
 def scenario(container: str, port: str, work: Path) -> None:
@@ -184,14 +299,10 @@ def scenario(container: str, port: str, work: Path) -> None:
             cookie = resp.headers["Set-Cookie"]
         expect("sign-in sets a strict HttpOnly cookie", resp.status == 204 and cookie.startswith("__Secure-collector_dashboard=")
                and "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path" not in cookie, cookie)
-        stream = urllib.request.urlopen(urllib.request.Request(f"{dash}/stream", headers={"Cookie": cookie.split(";")[0]}), timeout=10)
-        expect("stream opens", stream.headers["Content-Type"] == "text/event-stream" and stream.readline() == b"retry: 5000\n")
-        sent = uuid7()
-        post(fresh, json.dumps([event(sent, email="dash@example.com", repo={"kind": "personal"})]).encode())
-        line, deadline = b"", time.time() + 10
-        while time.time() < deadline and line != b"event: commit\n":
-            line = stream.readline()
-        commit = json.loads(stream.readline().removeprefix(b"data: "))
+        stream = open_stream(dash, cookie)
+        expect("stream opens", stream.headers["X-Accel-Buffering"] == "no", stream.headers)
+        post(fresh, json.dumps([event(uuid7(), email="dash@example.com", repo={"kind": "personal"})]).encode())
+        commit = next_commit(stream)
         stream.close()
         expect("a stored event is streamed without identity", commit["repo"] == {"kind": "personal"} and commit["outcome"] == "warned"
                and "actor" not in commit and commit["findings"] == [{"rule": "subject-max-length", "level": "warn"}], commit)
@@ -207,6 +318,10 @@ def scenario(container: str, port: str, work: Path) -> None:
         with urllib.request.urlopen(f"http://{INTERNAL}/debug/vars", timeout=2) as resp:
             metrics = json.load(resp)
         expect("metrics are exposed", metrics["collector_events_accepted"] == 3 and metrics["collector_breaker_state"] == "closed", metrics.get("collector_events_accepted"))
+
+        # Reverse proxies (ADR 0026): the shipped include files in real web servers.
+        for kind in PROXIES:
+            proxy_checks(kind, work, fresh, cookie, reader)
 
         # Fault injection (ADR 0010): a stopped database opens the breaker, then it recovers.
         sh("podman", "pause", container)
