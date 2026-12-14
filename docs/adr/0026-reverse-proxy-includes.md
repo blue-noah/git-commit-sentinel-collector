@@ -11,6 +11,7 @@ The collector is published by a web server that someone else maintains (ADR 0014
 ## Decision
 
 - The repository ships one file per web server in `deploy/proxy/`: `git-commit-sentinel-collector-apache.inc` and `git-commit-sentinel-collector-nginx.inc`. Every release attaches them, with their checksums in `SHA256SUMS`.
+- Each file has two sections, each publishing its routes by name, API version included: the ingest service (`/v1/tenants/{tenant}/events`) and the dashboard with its stream (`/v1/tenants/{tenant}/dashboard…`), which can be removed. Nothing else under the prefix reaches the collector.
 - Each file holds only what goes inside the HTTPS virtual host. The web server's maintainer includes it there; the `.inc` suffix keeps it out of the `conf.d/*.conf` loaded at server level.
 - Two documented ways: copy the file into the web server's configuration, or include it from a root-owned directory, `/opt/git-commit-sentinel-collector/proxy/`, replaced at each upgrade.
 - The end-to-end test runs both files in Apache and nginx containers: prefix, oversized body, live stream.

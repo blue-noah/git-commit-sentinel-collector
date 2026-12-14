@@ -128,9 +128,17 @@ PgBouncer in transaction mode for the ingest connections.
 
 ## Reverse proxy
 
-Apache httpd 2.4 or nginx terminates TLS and forwards
-`/git-commit-sentinel-collector/` to the collector, without the prefix
-(ADR 0014, ADR 0026). Each comes with a file to include, also attached to
+Apache httpd 2.4 or nginx terminates TLS and forwards to the collector,
+without the `/git-commit-sentinel-collector` prefix (ADR 0014, ADR 0026).
+Each file has two sections:
+
+1. **Ingest service**, the URL to give to the senders:
+   `https://<host>/git-commit-sentinel-collector/v1/tenants/<tenant>/events`.
+2. **Dashboard**, with its live stream, for the readers:
+   `https://<host>/git-commit-sentinel-collector/v1/tenants/<tenant>/dashboard/`.
+   Remove the section to publish the ingest service only.
+
+Nothing else under the prefix reaches the collector. Each comes with a file to include, also attached to
 every release:
 
 | Server | File |

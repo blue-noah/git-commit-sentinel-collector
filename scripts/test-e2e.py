@@ -150,7 +150,7 @@ def start_proxy(kind: str, work: Path) -> tuple[str, str]:
     hosts = sh("podman", "run", "--rm", spec["image"], "cat", "/etc/hosts")
     host = next(line.split()[0] for line in hosts.splitlines() if "host.containers.internal" in line.split()[1:])
     include = (ROOT / "deploy" / "proxy" / spec["include"]).read_text()
-    expect(f"{kind}: the include file points at the default listen address", "http://127.0.0.1:18473/" in include)
+    expect(f"{kind}: the include file points at the default listen address", "http://127.0.0.1:18473/v1/" in include)
     (work / f"{kind}.inc").write_text(include.replace("127.0.0.1:18473", f"{host}:{LISTEN.rsplit(':', 1)[1]}"))
     (work / f"{kind}.conf").write_text(spec["main"])
     sh("podman", "create", "--name", name, "-p", "127.0.0.1::8080", spec["image"])
@@ -183,7 +183,7 @@ def next_commit(stream) -> dict:
     return json.loads(stream.readline().removeprefix(b"data: "))
 
 
-def proxy_checks(kind: str, work: Path, token: str, cookie: str) -> None:
+def proxy_checks(kind: str, work: Path, token: str, cookie: str, reader: str) -> None:
     name, base = start_proxy(kind, work)
     try:
         status, body, _ = post(token, json.dumps([event(uuid7())]).encode(), base=base)
@@ -196,6 +196,19 @@ def proxy_checks(kind: str, work: Path, token: str, cookie: str) -> None:
         commit = next_commit(stream)
         stream.close()
         expect(f"{kind}: the stream is not buffered", commit["repo"] == {"kind": "local"} and time.time() - sent < 3, commit)
+        dash = f"{base}/v1/tenants/div-a/dashboard"
+        with urllib.request.urlopen(dash, timeout=5) as resp:
+            expect(f"{kind}: the dashboard redirect keeps the prefix", resp.url == dash + "/" and resp.status == 200, resp.url)
+        with urllib.request.urlopen(urllib.request.Request(f"{dash}/summary?days=30", headers={"Authorization": f"Bearer {reader}"}), timeout=5) as resp:
+            expect(f"{kind}: the query string reaches the dashboard", json.load(resp)["days"] == 30)
+        # Only ingest and dashboard are published (ADR 0026): the collector stamps
+        # X-Request-Id on every answer, the web server's own 404 has none.
+        for path in ("/v2/tenants/div-a/events", "/v1/tenants/div-a/other", "/livez", "/"):
+            try:
+                urllib.request.urlopen(base + path, timeout=5)
+                expect(f"{kind}: {path} is not published", False)
+            except urllib.error.HTTPError as err:
+                expect(f"{kind}: {path} is not published", err.code == 404 and "X-Request-Id" not in err.headers, (err.code, dict(err.headers)))
     finally:
         subprocess.run(["podman", "rm", "-f", name], capture_output=True)
 
@@ -308,7 +321,7 @@ def scenario(container: str, port: str, work: Path) -> None:
 
         # Reverse proxies (ADR 0026): the shipped include files in real web servers.
         for kind in PROXIES:
-            proxy_checks(kind, work, fresh, cookie)
+            proxy_checks(kind, work, fresh, cookie, reader)
 
         # Fault injection (ADR 0010): a stopped database opens the breaker, then it recovers.
         sh("podman", "pause", container)
