@@ -29,3 +29,4 @@ One file per decision, in the Nygard format: Status, Context, Decision, Conseque
 | [0023](0023-dashboard-frontend.md) | Dashboard frontend: web platform, no build |
 | [0024](0024-admin-audit.md) | Audit of administrative commands |
 | [0025](0025-dedicated-sql-schema.md) | A dedicated SQL schema |
+| [0026](0026-reverse-proxy-includes.md) | Reverse proxy configuration as files to include |
