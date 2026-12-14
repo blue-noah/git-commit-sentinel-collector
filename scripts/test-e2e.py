@@ -93,7 +93,9 @@ def wait_ready(proc: subprocess.Popen) -> None:
 
 
 def psql(container: str, query: str) -> str:
-    return sh("podman", "exec", container, "psql", "-U", "postgres", "-d", "collector", "-tAc", query)
+    # The collector's tables are in its own schema (ADR 0025).
+    return sh("podman", "exec", "-e", "PGOPTIONS=-csearch_path=git_commit_sentinel_collector", container,
+              "psql", "-U", "postgres", "-d", "collector", "-tAc", query)
 
 
 def scenario(container: str, port: str, work: Path) -> None:
@@ -246,8 +248,8 @@ def main() -> int:
             CREATE ROLE collector_ingest LOGIN PASSWORD 'ingest';
             CREATE ROLE collector_reports LOGIN PASSWORD 'reports';
             ALTER DATABASE collector OWNER TO collector_migrate;
-            ALTER SCHEMA public OWNER TO collector_migrate;
-            GRANT USAGE ON SCHEMA public TO collector_ingest, collector_reports;
+            CREATE SCHEMA git_commit_sentinel_collector AUTHORIZATION collector_migrate;
+            GRANT USAGE ON SCHEMA git_commit_sentinel_collector TO collector_ingest, collector_reports;
             ALTER ROLE collector_ingest SET statement_timeout = '5s';
             ALTER ROLE collector_ingest SET lock_timeout = '1s';
             ALTER ROLE collector_ingest SET idle_in_transaction_session_timeout = '10s';
