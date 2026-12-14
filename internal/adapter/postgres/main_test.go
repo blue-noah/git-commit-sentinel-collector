@@ -46,8 +46,8 @@ func runWithDatabase(m *testing.M, dsn string) (int, error) {
 	}
 	defer adminDB.Close()
 	setup := []string{
-		`DROP SCHEMA IF EXISTS public CASCADE`,
-		`CREATE SCHEMA public`,
+		`DROP SCHEMA IF EXISTS ` + Schema + ` CASCADE`,
+		`CREATE SCHEMA ` + Schema,
 		`DO $$ BEGIN
 			IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'collector_ingest') THEN
 				CREATE ROLE collector_ingest LOGIN PASSWORD 'ingest';
@@ -56,7 +56,7 @@ func runWithDatabase(m *testing.M, dsn string) (int, error) {
 				CREATE ROLE collector_reports LOGIN PASSWORD 'reports';
 			END IF;
 		END $$`,
-		`GRANT USAGE ON SCHEMA public TO collector_ingest, collector_reports`,
+		`GRANT USAGE ON SCHEMA ` + Schema + ` TO collector_ingest, collector_reports`,
 	}
 	for _, q := range setup {
 		if _, err := adminDB.Exec(q); err != nil {

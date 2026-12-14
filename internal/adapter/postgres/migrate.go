@@ -18,6 +18,10 @@ import (
 var ErrPendingMigrations = errors.New("pending database migrations: run `collector migrate`")
 
 func newMigrator(dsn string, log io.Writer) (*dbmate.DB, error) {
+	dsn, err := withSchema(dsn)
+	if err != nil {
+		return nil, errors.New("parsing the migration DSN: not a URL")
+	}
 	u, err := url.Parse(dsn)
 	if err != nil {
 		return nil, errors.New("parsing the migration DSN: not a URL")
@@ -25,6 +29,7 @@ func newMigrator(dsn string, log io.Writer) (*dbmate.DB, error) {
 	db := dbmate.New(u)
 	db.FS = migrations.FS
 	db.MigrationsDir = []string{"."}
+	db.MigrationsTableName = Schema + ".schema_migrations"
 	db.AutoDumpSchema = false
 	db.Strict = true
 	db.UseMigrationLock = true

@@ -38,6 +38,10 @@ func OpenReports(dsn string, maxConns int) (*sql.DB, error) {
 }
 
 func open(dsn string, maxConns int, timeout time.Duration) (*sql.DB, error) {
+	dsn, err := withSchema(dsn)
+	if err != nil {
+		return nil, errors.New("opening database: invalid DSN")
+	}
 	connector, err := pq.NewConnector(dsn)
 	if err != nil {
 		return nil, errors.New("opening database: invalid DSN")

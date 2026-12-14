@@ -94,7 +94,9 @@ checked against `SHA256SUMS`.
 1. A DBA creates the database and runs [`deploy/roles.sql`](../deploy/roles.sql)
    with real passwords. It creates the roles `collector_migrate` (schema
    owner), `collector_ingest` (ingest) and `collector_reports` (dashboard),
-   with their timeouts.
+   with their timeouts, and the schema `git_commit_sentinel_collector`, where
+   every table lives. The service sets `search_path` on each connection: the
+   DSNs need no `search_path`, and one they carry is replaced.
 2. An administrator enables lingering for the service user:
    `loginctl enable-linger <user>`.
 3. As the service user:

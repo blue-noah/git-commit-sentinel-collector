@@ -48,7 +48,7 @@ The collector runs as a single instance on a Linux machine, under a user without
 ### Postgres
 
 - Version 15 or later.
-- Three roles, created by a DBA: `collector_ingest` (ADR 0010 timeouts on the role), `collector_reports`, `collector_migrate` (schema owner).
+- Three roles, created by a DBA: `collector_ingest` (ADR 0010 timeouts on the role), `collector_reports`, `collector_migrate` (owner of the schema `git_commit_sentinel_collector`, ADR 0025).
 
 ## Consequences
 
