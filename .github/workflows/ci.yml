@@ -14,7 +14,7 @@ env:
   GREMLINS_VERSION: v0.7.0
 
 jobs:
-  # Required status check on main (.github/repos/git-commit-sentinel-collector.yml).
+  # Required status check on main (blue-noah/admin: .github/repos/git-commit-sentinel-collector.yml).
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
