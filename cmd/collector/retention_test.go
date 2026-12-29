@@ -26,7 +26,7 @@ type wallClock struct{}
 func (wallClock) Now() time.Time { return time.Now() }
 
 func TestRetentionRound(t *testing.T) {
-	m := newRetentionMetrics()
+	m := &retentionMetrics{}
 	cases := []struct {
 		name    string
 		store   stubRetention

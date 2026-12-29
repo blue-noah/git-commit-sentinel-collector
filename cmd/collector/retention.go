@@ -22,15 +22,15 @@ type retentionMetrics struct {
 	lastOutcome     expvar.String
 }
 
-func newRetentionMetrics() *retentionMetrics {
-	m := &retentionMetrics{}
+// publish registers the metrics in /debug/vars: once per process, expvar
+// names are global.
+func (m *retentionMetrics) publish() {
 	stats := new(expvar.Map).Init()
 	stats.Set("events_deleted", &m.eventsDeleted)
 	stats.Set("rejected_deleted", &m.rejectedDeleted)
 	stats.Set("last_run", &m.lastRun)
 	stats.Set("last_outcome", &m.lastOutcome)
 	expvar.Publish("collector_retention", stats)
-	return m
 }
 
 func runRetention(ctx context.Context, u usecase.ApplyRetention, log *slog.Logger, m *retentionMetrics) {

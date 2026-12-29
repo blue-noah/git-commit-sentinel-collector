@@ -347,6 +347,10 @@ func TestMetricsLatency(t *testing.T) {
 	})
 }
 
+// expvar names are global and Publish panics on reuse: once per process, so
+// the test also passes with -count>1.
+var publishTestMetrics sync.Once
+
 func TestInternalHandler(t *testing.T) {
 	get := func(h http.Handler, path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -372,7 +376,7 @@ func TestInternalHandler(t *testing.T) {
 		}
 	})
 	t.Run("given published metrics when reading debug vars then they are listed", func(t *testing.T) {
-		NewMetrics().Publish("test_")
+		publishTestMetrics.Do(func() { NewMetrics().Publish("test_") })
 		rec := get(InternalHandler("1.2.3", nil), "/debug/vars")
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"test_latency_ms"`) {
 			t.Errorf("status = %d", rec.Code)
