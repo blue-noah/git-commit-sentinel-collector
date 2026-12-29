@@ -92,7 +92,7 @@ func requireDB(t *testing.T) {
 		t.Skip(skipMessage)
 	}
 	_, err := adminDB.ExecContext(context.Background(),
-		`TRUNCATE tenant, signing_key, issued_token, pseudonym_key, event, finding, rejected_event CASCADE`)
+		`TRUNCATE tenant, signing_key, issued_token, pseudonym_key, event, finding, rejected_event, admin_audit CASCADE`)
 	if err != nil {
 		t.Fatal(err)
 	}

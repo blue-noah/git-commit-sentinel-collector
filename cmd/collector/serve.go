@@ -115,7 +115,8 @@ func serve(ctx context.Context, logOut io.Writer) error {
 	defer cancel()
 	var background sync.WaitGroup
 	retention := usecase.ApplyRetention{Store: postgres.Retention{DB: db}, Clock: system.Clock{}}
-	retentionStats := newRetentionMetrics()
+	retentionStats := &retentionMetrics{}
+	retentionStats.publish()
 	background.Go(func() { runRetention(runCtx, retention, log, retentionStats) })
 	background.Go(func() { trust.Run(runCtx, cfg.DBDSN, log) })
 	background.Go(func() { postgres.EventFeed{Reports: reports, Feed: feed}.Run(runCtx, cfg.ReportsDSN, log) })
