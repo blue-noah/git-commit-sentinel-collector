@@ -132,6 +132,17 @@ jobs:
             exit 1
           fi
 
+  # Required status check on main (blue-noah/admin): one name for the whole matrix,
+  # stable when versions are added or dropped.
+  postgres-ok:
+    needs: postgres
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: All PostgreSQL versions passed
+        run: test "${{ needs.postgres.result }}" = success
+
   # The dashboard page (ADR 0023): lint, formatting and a smoke test in Chromium.
   dashboard:
     runs-on: ubuntu-latest
