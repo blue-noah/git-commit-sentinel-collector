@@ -469,7 +469,8 @@ probes, the listener connection attempts, every token registry reload
 
 - `go test ./...`: everything that needs no database.
 - `scripts/test-postgres.sh`: also the PostgreSQL adapter, against a
-  throwaway Podman container.
+  throwaway Podman container (`COLLECTOR_TEST_PG_IMAGE=postgres:15-alpine`
+  for another version). CI runs it on PostgreSQL 15, 17 and 19.
 - `scripts/test-e2e.py`: the real binaries end to end, against a throwaway
   Podman container, also through Apache and nginx with the files of
   [Reverse proxy](#reverse-proxy).

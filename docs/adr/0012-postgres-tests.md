@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by [0027](0027-postgres-tests-in-ci.md).
 
 ## Context
 

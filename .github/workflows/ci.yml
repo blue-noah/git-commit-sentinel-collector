@@ -87,6 +87,51 @@ jobs:
           CGO_ENABLED: "0"
         run: go build -o dist/ ./cmd/...
 
+  # PostgreSQL adapter and migrations on the oldest supported version, the
+  # one used locally and the latest (ADR 0027).
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "17", "19"]
+    services:
+      postgres:
+        image: docker.io/library/postgres:${{ matrix.postgres }}-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: collector_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d collector_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test against PostgreSQL ${{ matrix.postgres }}
+        env:
+          COLLECTOR_TEST_DSN: postgres://postgres:test@127.0.0.1:5432/collector_test?sslmode=disable&connect_timeout=3
+        run: |
+          server_version="$(docker exec "${{ job.services.postgres.id }}" postgres --version)"
+          echo "$server_version"
+          go test -race -count=1 -v ./internal/adapter/postgres/ | tee test.out
+          if grep -q -- '--- SKIP' test.out; then
+            echo "PostgreSQL tests were skipped" >&2
+            exit 1
+          fi
+
   # The dashboard page (ADR 0023): lint, formatting and a smoke test in Chromium.
   dashboard:
     runs-on: ubuntu-latest
