@@ -15,7 +15,7 @@ One file per decision, in the Nygard format: Status, Context, Decision, Conseque
 | [0009](0009-copied-schema.md) | JSON Schema copied from the producer |
 | [0010](0010-ingest-reliability-and-scalability.md) | Ingest reliability and scalability |
 | [0011](0011-migrations.md) | Forward-only migrations with `dbmate` |
-| [0012](0012-postgres-tests.md) | Postgres tests local only, skipped without `COLLECTOR_TEST_DSN` |
+| [0012](0012-postgres-tests.md) | Postgres tests local only, skipped without `COLLECTOR_TEST_DSN` (superseded by 0027) |
 | [0013](0013-configuration.md) | Configuration from environment variables |
 | [0014](0014-deployment.md) | Deployment: single instance, user systemd, behind Apache |
 | [0015](0015-dependency-updates-and-ci.md) | Dependabot and CI checks on every PR |
@@ -30,3 +30,4 @@ One file per decision, in the Nygard format: Status, Context, Decision, Conseque
 | [0024](0024-admin-audit.md) | Audit of administrative commands |
 | [0025](0025-dedicated-sql-schema.md) | A dedicated SQL schema |
 | [0026](0026-reverse-proxy-includes.md) | Reverse proxy configuration as files to include |
+| [0027](0027-postgres-tests-in-ci.md) | Postgres tests in CI on versions 15, 17 and the latest |

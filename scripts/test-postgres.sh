@@ -1,9 +1,10 @@
 #!/usr/bin/env zsh
 # Runs the PostgreSQL tests (ADR 0012) against a throwaway Podman container,
 # removed at the end even on failure. Extra arguments go to `go test`.
+# COLLECTOR_TEST_PG_IMAGE picks another image, e.g. postgres:15-alpine.
 set -euo pipefail
 
-image="docker.io/library/postgres:17-alpine"
+image="${COLLECTOR_TEST_PG_IMAGE:-docker.io/library/postgres:17-alpine}"
 name="collector-test-pg-$$"
 password="test-$RANDOM$RANDOM"
 
